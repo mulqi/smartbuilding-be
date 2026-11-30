@@ -103,6 +103,8 @@ All HTTP responses follow a uniform JSON envelope:
 - **Success:** `{ "success": true, "data": <T>, "meta"?: <PaginationOrSummary> }`
 - **Error:** `{ "success": false, "error": { "code": "STRING_CODE", "message": "Human readable message", "details"?: <ZodIssues> } }`
 
+Interactive Swagger UI documentation is available at `GET /api/docs`; the raw OpenAPI specification is served at `GET /api/docs.json`.
+
 ### Endpoints
 
 1. **System Health**

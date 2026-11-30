@@ -1,0 +1,847 @@
+type JsonValue = string | number | boolean | null | JsonObject | JsonValue[];
+
+interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+const schemaRef = (name: string): JsonObject => ({
+  $ref: `#/components/schemas/${name}`,
+});
+
+function successResponse(
+  description: string,
+  dataSchema: JsonObject,
+  metaSchema?: JsonObject,
+): JsonObject {
+  const properties: JsonObject = {
+    success: { type: "boolean", enum: [true] },
+    data: dataSchema,
+  };
+  if (metaSchema) properties.meta = metaSchema;
+
+  return {
+    description,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["success", "data"],
+          properties,
+        },
+      },
+    },
+  };
+}
+
+function errorResponse(description: string): JsonObject {
+  return {
+    description,
+    content: {
+      "application/json": {
+        schema: schemaRef("ErrorResponse"),
+      },
+    },
+  };
+}
+
+function pathParameter(name: string, description: string): JsonObject {
+  return {
+    name,
+    in: "path",
+    required: true,
+    description,
+    schema: { type: "string", minLength: 1 },
+  };
+}
+
+function queryParameter(
+  name: string,
+  description: string,
+  schema: JsonObject,
+  required = false,
+  example?: JsonValue,
+): JsonObject {
+  const parameter: JsonObject = { name, in: "query", required, description, schema };
+  if (example !== undefined) parameter.example = example;
+  return parameter;
+}
+
+function jsonRequestBody(
+  description: string,
+  schemaName: string,
+  example: JsonObject,
+): JsonObject {
+  return {
+    required: true,
+    description,
+    content: {
+      "application/json": {
+        schema: schemaRef(schemaName),
+        example,
+      },
+    },
+  };
+}
+
+function operation(
+  tag: string,
+  summary: string,
+  responses: JsonObject,
+  parameters: JsonObject[] = [],
+  requestBody?: JsonObject,
+): JsonObject {
+  const definition: JsonObject = { tags: [tag], summary, responses };
+  if (parameters.length > 0) definition.parameters = parameters;
+  if (requestBody) definition.requestBody = requestBody;
+  return definition;
+}
+
+const genericFailureResponses = {
+  "500": errorResponse("Unexpected server error"),
+};
+
+const successOrFailure = (
+  dataSchema: JsonObject,
+  description: string,
+  statusCode = "200",
+  metaSchema?: JsonObject,
+): JsonObject => ({
+  [statusCode]: successResponse(description, dataSchema, metaSchema),
+  "400": errorResponse("Request validation failed"),
+  ...genericFailureResponses,
+});
+
+export const openApiSpec: JsonObject = {
+  openapi: "3.0.3",
+  info: {
+    title: "GardaVolt Smart Building API",
+    version: "1.0.0",
+    description:
+      "REST API for building overviews, ESP32 controller nodes, devices, schedules, telemetry, and activity logs.",
+  },
+  servers: [{ url: "/api/v1", description: "Current server" }],
+  tags: [
+    { name: "Health", description: "Service and dependency health" },
+    { name: "Buildings", description: "Building metadata and floor overviews" },
+    { name: "Controller Nodes", description: "ESP32 controller provisioning" },
+    { name: "Devices", description: "Relay device provisioning and control" },
+    { name: "Schedules", description: "Device automation schedules" },
+    { name: "Telemetry", description: "Hourly energy summaries and activity logs" },
+  ],
+  paths: {
+    "/health": {
+      get: operation("Health", "Check API and dependency health", {
+        "200": successResponse("Health information", schemaRef("HealthStatus")),
+        ...genericFailureResponses,
+      }),
+    },
+    "/buildings": {
+      get: operation(
+        "Buildings",
+        "List registered buildings",
+        successOrFailure(
+          { type: "array", items: schemaRef("BuildingListItem") },
+          "Building list",
+        ),
+      ),
+    },
+    "/buildings/{buildingId}/overview": {
+      get: operation(
+        "Buildings",
+        "Get building metrics and devices grouped by floor",
+        {
+          "200": successResponse("Building overview", schemaRef("BuildingOverview")),
+          "400": errorResponse("Invalid building identifier"),
+          "404": errorResponse("Building not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("buildingId", "Building record ID")],
+      ),
+    },
+    "/nodes": {
+      get: operation(
+        "Controller Nodes",
+        "List controller nodes, optionally filtered by building",
+        successOrFailure(
+          { type: "array", items: schemaRef("NodeListItem") },
+          "Controller node list",
+        ),
+        [
+          queryParameter(
+            "buildingId",
+            "Filter nodes by building record ID",
+            { type: "string", minLength: 1 },
+          ),
+        ],
+      ),
+      post: operation(
+        "Controller Nodes",
+        "Register an ESP32 controller node",
+        {
+          "201": successResponse("Controller node registered", schemaRef("ControllerNode")),
+          "400": errorResponse("Request validation failed"),
+          "404": errorResponse("Building not found"),
+          "409": errorResponse("Hardware UID already exists"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Controller node details", "CreateNodeInput", {
+          buildingId: "clbuilding123",
+          hardwareUid: "GV-ESP32-0004",
+          name: "Fourth Floor Controller",
+          floorNumber: 4,
+        }),
+      ),
+    },
+    "/nodes/{id}": {
+      delete: operation(
+        "Controller Nodes",
+        "Delete a controller node and its channels",
+        {
+          "200": successResponse("Controller node deleted", schemaRef("DeletedResource")),
+          "400": errorResponse("Invalid node identifier"),
+          "404": errorResponse("Controller node not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Controller node record ID")],
+      ),
+    },
+    "/devices": {
+      get: operation(
+        "Devices",
+        "List devices with optional building, floor, and category filters",
+        successOrFailure(
+          { type: "array", items: schemaRef("DeviceWithNode") },
+          "Device list",
+        ),
+        [
+          queryParameter(
+            "buildingId",
+            "Filter by building record ID",
+            { type: "string", minLength: 1 },
+          ),
+          queryParameter(
+            "floorNumber",
+            "Filter by floor number",
+            { type: "integer", minimum: 0, maximum: 32767 },
+            false,
+            2,
+          ),
+          queryParameter(
+            "category",
+            "Filter by device category",
+            { type: "string", enum: ["LIGHTING", "HVAC", "POWER_OUTLET", "SECURITY", "OTHER"] },
+            false,
+            "LIGHTING",
+          ),
+        ],
+      ),
+      post: operation(
+        "Devices",
+        "Provision a device on a controller node",
+        {
+          "201": successResponse("Device created", schemaRef("Device")),
+          "400": errorResponse("Invalid device data, channel, or floor"),
+          "404": errorResponse("Building or controller node not found"),
+          "409": errorResponse("Channel is already assigned on this node"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Device provisioning details", "CreateDeviceInput", {
+          buildingId: "clbuilding123",
+          nodeId: "clnode123",
+          channel: 1,
+          name: "Lobby Downlights",
+          roomZone: "Main Lobby",
+          floorNumber: 1,
+          category: "LIGHTING",
+          ratedWatt: 180,
+        }),
+      ),
+    },
+    "/devices/{id}": {
+      patch: operation(
+        "Devices",
+        "Update device metadata",
+        {
+          "200": successResponse("Device updated", schemaRef("Device")),
+          "400": errorResponse("Request validation failed"),
+          "404": errorResponse("Device not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Device record ID")],
+        jsonRequestBody("One or more device metadata fields", "UpdateDeviceInput", {
+          name: "Reception Lighting",
+          roomZone: "Reception",
+          category: "LIGHTING",
+          ratedWatt: 90,
+        }),
+      ),
+      delete: operation(
+        "Devices",
+        "Delete a device",
+        {
+          "200": successResponse("Device deleted", schemaRef("DeletedResource")),
+          "400": errorResponse("Invalid device identifier"),
+          "404": errorResponse("Device not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Device record ID")],
+      ),
+    },
+    "/devices/{id}/toggle": {
+      patch: operation(
+        "Devices",
+        "Set a device state and publish its MQTT command",
+        {
+          "200": successResponse("Device state command accepted", schemaRef("ToggleResult")),
+          "400": errorResponse("Request validation failed"),
+          "404": errorResponse("Device not found"),
+          "502": errorResponse("MQTT command could not be published"),
+          "503": errorResponse("MQTT broker is unavailable"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Device record ID")],
+        jsonRequestBody("Desired relay state", "ToggleDeviceInput", { state: "ON" }),
+      ),
+    },
+    "/schedules": {
+      get: operation(
+        "Schedules",
+        "List schedules for a building",
+        successOrFailure(
+          { type: "array", items: schemaRef("ScheduleWithDevice") },
+          "Schedule list",
+        ),
+        [
+          queryParameter(
+            "buildingId",
+            "Building record ID",
+            { type: "string", minLength: 1 },
+            true,
+            "clbuilding123",
+          ),
+        ],
+      ),
+      post: operation(
+        "Schedules",
+        "Create an automation schedule",
+        {
+          "201": successResponse("Schedule created", schemaRef("Schedule")),
+          "400": errorResponse("Request validation failed"),
+          "404": errorResponse("Device not found"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Schedule details", "CreateScheduleInput", {
+          deviceId: "cldevice123",
+          name: "Weekday lobby lights",
+          actionState: "ON",
+          timeOfDay: "08:00",
+          daysOfWeek: [1, 2, 3, 4, 5],
+          isEnabled: true,
+        }),
+      ),
+    },
+    "/schedules/{id}": {
+      patch: operation(
+        "Schedules",
+        "Update schedule parameters or enabled state",
+        {
+          "200": successResponse("Schedule updated", schemaRef("Schedule")),
+          "400": errorResponse("Request validation failed"),
+          "404": errorResponse("Schedule not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Schedule record ID")],
+        jsonRequestBody("One or more schedule fields", "UpdateScheduleInput", {
+          isEnabled: false,
+        }),
+      ),
+      delete: operation(
+        "Schedules",
+        "Delete a schedule",
+        {
+          "200": successResponse("Schedule deleted", schemaRef("DeletedResource")),
+          "400": errorResponse("Invalid schedule identifier"),
+          "404": errorResponse("Schedule not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Schedule record ID")],
+      ),
+    },
+    "/telemetry/summary": {
+      get: operation(
+        "Telemetry",
+        "Get hourly energy consumption summary",
+        successOrFailure(
+          { type: "array", items: schemaRef("HourlyEnergySummary") },
+          "Hourly energy buckets",
+          "200",
+          {
+            type: "object",
+            required: ["hours"],
+            properties: { hours: { type: "integer", minimum: 1, maximum: 720 } },
+          },
+        ),
+        [
+          queryParameter(
+            "buildingId",
+            "Building record ID",
+            { type: "string", minLength: 1 },
+            true,
+            "clbuilding123",
+          ),
+          queryParameter(
+            "hours",
+            "Number of preceding hours (defaults to 24)",
+            { type: "integer", minimum: 1, maximum: 720, default: 24 },
+            false,
+            24,
+          ),
+        ],
+      ),
+    },
+    "/telemetry/logs": {
+      get: operation(
+        "Telemetry",
+        "Get recent device activity logs",
+        successOrFailure(
+          { type: "array", items: schemaRef("ActivityLogWithDevice") },
+          "Recent activity logs",
+        ),
+        [
+          queryParameter(
+            "buildingId",
+            "Building record ID",
+            { type: "string", minLength: 1 },
+            true,
+            "clbuilding123",
+          ),
+          queryParameter(
+            "limit",
+            "Maximum log entries (defaults to 30)",
+            { type: "integer", minimum: 1, maximum: 100, default: 30 },
+            false,
+            30,
+          ),
+        ],
+      ),
+    },
+  },
+  components: {
+    schemas: {
+      ErrorResponse: {
+        type: "object",
+        required: ["success", "error"],
+        properties: {
+          success: { type: "boolean", enum: [false] },
+          error: {
+            type: "object",
+            required: ["code", "message"],
+            properties: {
+              code: { type: "string" },
+              message: { type: "string" },
+              details: {
+                oneOf: [
+                  {
+                    type: "array",
+                    items: { type: "object", additionalProperties: true },
+                  },
+                  { type: "object", additionalProperties: true },
+                ],
+              },
+            },
+          },
+        },
+      },
+      HealthStatus: {
+        type: "object",
+        required: ["uptimeSeconds", "postgres", "mqtt"],
+        properties: {
+          uptimeSeconds: { type: "number", minimum: 0 },
+          postgres: {
+            type: "object",
+            required: ["connected"],
+            properties: { connected: { type: "boolean" } },
+          },
+          mqtt: {
+            type: "object",
+            required: ["connected"],
+            properties: { connected: { type: "boolean" } },
+          },
+        },
+      },
+      Building: {
+        type: "object",
+        required: ["id", "code", "name", "address", "timezone", "createdAt", "updatedAt"],
+        properties: {
+          id: { type: "string" },
+          code: { type: "string", maxLength: 32 },
+          name: { type: "string", maxLength: 100 },
+          address: { type: "string", nullable: true },
+          timezone: { type: "string", example: "Asia/Jakarta" },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      BuildingListItem: {
+        allOf: [
+          schemaRef("Building"),
+          {
+            type: "object",
+            required: ["_count"],
+            properties: {
+              _count: {
+                type: "object",
+                required: ["nodes", "devices"],
+                properties: {
+                  nodes: { type: "integer", minimum: 0 },
+                  devices: { type: "integer", minimum: 0 },
+                },
+              },
+            },
+          },
+        ],
+      },
+      OverviewNode: {
+        type: "object",
+        required: ["id", "isOnline"],
+        properties: {
+          id: { type: "string" },
+          isOnline: { type: "boolean" },
+        },
+      },
+      ControllerNode: {
+        type: "object",
+        required: [
+          "id",
+          "buildingId",
+          "hardwareUid",
+          "name",
+          "floorNumber",
+          "isOnline",
+          "ipAddress",
+          "wifiRssi",
+          "lastSeenAt",
+          "createdAt",
+          "updatedAt",
+        ],
+        properties: {
+          id: { type: "string" },
+          buildingId: { type: "string" },
+          hardwareUid: { type: "string", maxLength: 64 },
+          name: { type: "string", maxLength: 100 },
+          floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
+          isOnline: { type: "boolean" },
+          ipAddress: { type: "string", nullable: true, maxLength: 45 },
+          wifiRssi: { type: "integer", nullable: true },
+          lastSeenAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      NodeListItem: {
+        allOf: [
+          schemaRef("ControllerNode"),
+          {
+            type: "object",
+            required: ["_count"],
+            properties: {
+              _count: {
+                type: "object",
+                required: ["devices"],
+                properties: { devices: { type: "integer", minimum: 0 } },
+              },
+            },
+          },
+        ],
+      },
+      DeviceCategory: {
+        type: "string",
+        enum: ["LIGHTING", "HVAC", "POWER_OUTLET", "SECURITY", "OTHER"],
+      },
+      DeviceState: { type: "string", enum: ["ON", "OFF"] },
+      TriggerSource: {
+        type: "string",
+        enum: ["DASHBOARD", "SCHEDULE", "PHYSICAL_SWITCH", "SYSTEM_FAILSAFE"],
+      },
+      Device: {
+        type: "object",
+        required: [
+          "id",
+          "buildingId",
+          "nodeId",
+          "channel",
+          "name",
+          "roomZone",
+          "floorNumber",
+          "category",
+          "state",
+          "ratedWatt",
+          "currentWatt",
+          "lastToggledAt",
+          "createdAt",
+          "updatedAt",
+        ],
+        properties: {
+          id: { type: "string" },
+          buildingId: { type: "string" },
+          nodeId: { type: "string" },
+          channel: { type: "integer", minimum: 1, maximum: 32767 },
+          name: { type: "string", maxLength: 100 },
+          roomZone: { type: "string", maxLength: 80 },
+          floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
+          category: schemaRef("DeviceCategory"),
+          state: schemaRef("DeviceState"),
+          ratedWatt: { type: "number", minimum: 0 },
+          currentWatt: { type: "number", minimum: 0 },
+          lastToggledAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      DeviceNode: {
+        type: "object",
+        required: ["id", "name", "hardwareUid", "isOnline"],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          hardwareUid: { type: "string" },
+          isOnline: { type: "boolean" },
+        },
+      },
+      DeviceWithNode: {
+        allOf: [
+          schemaRef("Device"),
+          {
+            type: "object",
+            required: ["node"],
+            properties: { node: schemaRef("DeviceNode") },
+          },
+        ],
+      },
+      BuildingSummary: {
+        type: "object",
+        required: ["totalDevices", "activeDevices", "onlineNodes", "totalCurrentWatts"],
+        properties: {
+          totalDevices: { type: "integer", minimum: 0 },
+          activeDevices: { type: "integer", minimum: 0 },
+          onlineNodes: { type: "integer", minimum: 0 },
+          totalCurrentWatts: { type: "number", minimum: 0 },
+        },
+      },
+      FloorDeviceGroup: {
+        type: "object",
+        required: ["floorNumber", "devices"],
+        properties: {
+          floorNumber: { type: "integer", minimum: 0 },
+          devices: { type: "array", items: schemaRef("DeviceWithNode") },
+        },
+      },
+      BuildingOverview: {
+        allOf: [
+          schemaRef("Building"),
+          {
+            type: "object",
+            required: ["nodes", "devices", "summary", "floors"],
+            properties: {
+              nodes: { type: "array", items: schemaRef("OverviewNode") },
+              devices: { type: "array", items: schemaRef("DeviceWithNode") },
+              summary: schemaRef("BuildingSummary"),
+              floors: { type: "array", items: schemaRef("FloorDeviceGroup") },
+            },
+          },
+        ],
+      },
+      Schedule: {
+        type: "object",
+        required: [
+          "id",
+          "deviceId",
+          "name",
+          "actionState",
+          "timeOfDay",
+          "daysOfWeek",
+          "isEnabled",
+          "lastRunAt",
+          "createdAt",
+          "updatedAt",
+        ],
+        properties: {
+          id: { type: "string" },
+          deviceId: { type: "string" },
+          name: { type: "string", maxLength: 80 },
+          actionState: schemaRef("DeviceState"),
+          timeOfDay: { type: "string", pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" },
+          daysOfWeek: {
+            type: "array",
+            minItems: 1,
+            maxItems: 7,
+            uniqueItems: true,
+            items: { type: "integer", minimum: 0, maximum: 6 },
+          },
+          isEnabled: { type: "boolean" },
+          lastRunAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      ScheduleDevice: {
+        type: "object",
+        required: ["id", "name", "floorNumber", "roomZone", "category", "state"],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          floorNumber: { type: "integer" },
+          roomZone: { type: "string" },
+          category: schemaRef("DeviceCategory"),
+          state: schemaRef("DeviceState"),
+        },
+      },
+      ScheduleWithDevice: {
+        allOf: [
+          schemaRef("Schedule"),
+          {
+            type: "object",
+            required: ["device"],
+            properties: { device: schemaRef("ScheduleDevice") },
+          },
+        ],
+      },
+      ActivityLogWithDevice: {
+        type: "object",
+        required: ["id", "deviceId", "state", "source", "note", "createdAt", "device"],
+        properties: {
+          id: { type: "string" },
+          deviceId: { type: "string" },
+          state: schemaRef("DeviceState"),
+          source: schemaRef("TriggerSource"),
+          note: { type: "string", nullable: true, maxLength: 160 },
+          createdAt: { type: "string", format: "date-time" },
+          device: {
+            type: "object",
+            required: ["id", "name", "floorNumber", "roomZone"],
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              floorNumber: { type: "integer" },
+              roomZone: { type: "string" },
+            },
+          },
+        },
+      },
+      HourlyEnergySummary: {
+        type: "object",
+        required: ["recordedHour", "energyWh", "kWh", "avgWatt"],
+        properties: {
+          recordedHour: { type: "string", format: "date-time" },
+          energyWh: { type: "number", minimum: 0 },
+          kWh: { type: "number", minimum: 0 },
+          avgWatt: { type: "number", minimum: 0 },
+        },
+      },
+      CreateNodeInput: {
+        type: "object",
+        required: ["buildingId", "hardwareUid", "name", "floorNumber"],
+        properties: {
+          buildingId: { type: "string", minLength: 1 },
+          hardwareUid: {
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+            pattern: "^[A-Za-z0-9._:-]+$",
+          },
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
+        },
+      },
+      CreateDeviceInput: {
+        type: "object",
+        required: [
+          "buildingId",
+          "nodeId",
+          "channel",
+          "name",
+          "roomZone",
+          "floorNumber",
+          "category",
+          "ratedWatt",
+        ],
+        properties: {
+          buildingId: { type: "string", minLength: 1 },
+          nodeId: { type: "string", minLength: 1 },
+          channel: { type: "integer", minimum: 1, maximum: 32767 },
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          roomZone: { type: "string", minLength: 1, maxLength: 80 },
+          floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
+          category: schemaRef("DeviceCategory"),
+          ratedWatt: { type: "number", minimum: 0 },
+        },
+      },
+      UpdateDeviceInput: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          roomZone: { type: "string", minLength: 1, maxLength: 80 },
+          category: schemaRef("DeviceCategory"),
+          ratedWatt: { type: "number", minimum: 0 },
+        },
+      },
+      ToggleDeviceInput: {
+        type: "object",
+        required: ["state"],
+        properties: { state: schemaRef("DeviceState") },
+      },
+      ToggleResult: {
+        type: "object",
+        required: ["id", "state"],
+        properties: {
+          id: { type: "string" },
+          state: schemaRef("DeviceState"),
+        },
+      },
+      CreateScheduleInput: {
+        type: "object",
+        required: ["deviceId", "name", "actionState", "timeOfDay", "daysOfWeek"],
+        properties: {
+          deviceId: { type: "string", minLength: 1 },
+          name: { type: "string", minLength: 1, maxLength: 80 },
+          actionState: schemaRef("DeviceState"),
+          timeOfDay: { type: "string", pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" },
+          daysOfWeek: {
+            type: "array",
+            minItems: 1,
+            maxItems: 7,
+            uniqueItems: true,
+            items: { type: "integer", minimum: 0, maximum: 6 },
+          },
+          isEnabled: { type: "boolean", default: true },
+        },
+      },
+      UpdateScheduleInput: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 80 },
+          actionState: schemaRef("DeviceState"),
+          timeOfDay: { type: "string", pattern: "^([01]\\d|2[0-3]):([0-5]\\d)$" },
+          daysOfWeek: {
+            type: "array",
+            minItems: 1,
+            maxItems: 7,
+            uniqueItems: true,
+            items: { type: "integer", minimum: 0, maximum: 6 },
+          },
+          isEnabled: { type: "boolean" },
+        },
+      },
+      DeletedResource: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "string" } },
+      },
+    },
+  },
+};
