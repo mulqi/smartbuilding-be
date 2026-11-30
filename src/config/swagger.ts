@@ -69,17 +69,14 @@ function queryParameter(
 function jsonRequestBody(
   description: string,
   schemaName: string,
-  example: JsonObject,
+  example?: JsonObject,
 ): JsonObject {
+  const mediaType: JsonObject = { schema: schemaRef(schemaName) };
+  if (example) mediaType.example = example;
   return {
     required: true,
     description,
-    content: {
-      "application/json": {
-        schema: schemaRef(schemaName),
-        example,
-      },
-    },
+    content: { "application/json": mediaType },
   };
 }
 
@@ -89,14 +86,17 @@ function operation(
   responses: JsonObject,
   parameters: JsonObject[] = [],
   requestBody?: JsonObject,
+  secured = true,
 ): JsonObject {
   const definition: JsonObject = { tags: [tag], summary, responses };
   if (parameters.length > 0) definition.parameters = parameters;
   if (requestBody) definition.requestBody = requestBody;
+  if (secured) definition.security = [{ bearerAuth: [] }];
   return definition;
 }
 
 const genericFailureResponses = {
+  "429": errorResponse("Request rate limit exceeded"),
   "500": errorResponse("Unexpected server error"),
 };
 
@@ -122,6 +122,8 @@ export const openApiSpec: JsonObject = {
   servers: [{ url: "/api/v1", description: "Current server" }],
   tags: [
     { name: "Health", description: "Service and dependency health" },
+    { name: "Authentication", description: "Bearer token authentication" },
+    { name: "Users", description: "User profiles, settings, and administration" },
     { name: "Buildings", description: "Building metadata and floor overviews" },
     { name: "Controller Nodes", description: "ESP32 controller provisioning" },
     { name: "Devices", description: "Relay device provisioning and control" },
@@ -133,7 +135,121 @@ export const openApiSpec: JsonObject = {
       get: operation("Health", "Check API and dependency health", {
         "200": successResponse("Health information", schemaRef("HealthStatus")),
         ...genericFailureResponses,
+      }, [], undefined, false),
+    },
+    "/auth/login": {
+      post: operation(
+        "Authentication",
+        "Authenticate a user and issue a JWT access token",
+        {
+          "200": successResponse("Access token and user profile", schemaRef("LoginResult")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Invalid email or password"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("User email and password", "LoginInput"),
+        false,
+      ),
+    },
+    "/auth/me": {
+      get: operation("Authentication", "Get the authenticated user's profile", {
+        "200": successResponse("Current user profile", schemaRef("UserProfile")),
+        "401": errorResponse("Authentication required"),
+        ...genericFailureResponses,
       }),
+    },
+    "/auth/logout": {
+      post: operation("Authentication", "Record logout for the authenticated user", {
+        "200": successResponse("Logout recorded", schemaRef("LogoutResult")),
+        "401": errorResponse("Authentication required"),
+        ...genericFailureResponses,
+      }),
+    },
+    "/users/me": {
+      patch: operation(
+        "Users",
+        "Update the authenticated user's name or email",
+        {
+          "200": successResponse("Updated user profile", schemaRef("UserProfile")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "409": errorResponse("Email address is already in use"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Profile fields to update", "UpdateOwnProfileInput"),
+      ),
+    },
+    "/users/me/password": {
+      patch: operation(
+        "Users",
+        "Change the authenticated user's password",
+        {
+          "200": successResponse("Password updated", schemaRef("PasswordUpdatedResult")),
+          "400": errorResponse("Current password or new password is invalid"),
+          "401": errorResponse("Authentication required"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Current password and new password", "ChangePasswordInput"),
+      ),
+    },
+    "/users": {
+      get: operation("Users", "List users (ADMIN role required)", {
+        "200": successResponse("User list", {
+          type: "array",
+          items: schemaRef("UserProfile"),
+        }),
+        "401": errorResponse("Authentication required"),
+        "403": errorResponse("ADMIN role required"),
+        ...genericFailureResponses,
+      }),
+      post: operation(
+        "Users",
+        "Create a user (ADMIN role required)",
+        {
+          "201": successResponse("User created", schemaRef("UserProfile")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("ADMIN role required"),
+          "404": errorResponse("Building not found"),
+          "409": errorResponse("Email address is already in use"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("New user details", "CreateUserInput"),
+      ),
+    },
+    "/users/{id}": {
+      patch: operation(
+        "Users",
+        "Update a user (ADMIN role required)",
+        {
+          "200": successResponse("User updated", schemaRef("UserProfile")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("ADMIN role required"),
+          "404": errorResponse("User or building not found"),
+          "409": errorResponse("Email address is already in use"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "User record ID")],
+        jsonRequestBody("Fields to update", "UpdateUserInput"),
+      ),
+      delete: operation(
+        "Users",
+        "Delete a user (ADMIN role required)",
+        {
+          "200": successResponse("User deleted", schemaRef("DeletedResource")),
+          "400": errorResponse("An administrator cannot delete their own account"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("ADMIN role required"),
+          "404": errorResponse("User not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "User record ID")],
+      ),
     },
     "/buildings": {
       get: operation(
@@ -143,6 +259,25 @@ export const openApiSpec: JsonObject = {
           { type: "array", items: schemaRef("BuildingListItem") },
           "Building list",
         ),
+      ),
+      post: operation(
+        "Buildings",
+        "Create a building (ADMIN role required)",
+        {
+          "201": successResponse("Building created", schemaRef("Building")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("ADMIN role required"),
+          "409": errorResponse("Building code already exists"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Building details", "CreateBuildingInput", {
+          code: "GARDA-ANNEX",
+          name: "GardaVolt Annex",
+          address: "Jakarta, Indonesia",
+          timezone: "Asia/Jakarta",
+        }),
       ),
     },
     "/buildings/{buildingId}/overview": {
@@ -430,6 +565,14 @@ export const openApiSpec: JsonObject = {
     },
   },
   components: {
+    securitySchemes: {
+      bearerAuth: {
+        type: "http",
+        scheme: "bearer",
+        bearerFormat: "JWT",
+        description: "Enter the access token returned by POST /auth/login.",
+      },
+    },
     schemas: {
       ErrorResponse: {
         type: "object",
@@ -470,6 +613,136 @@ export const openApiSpec: JsonObject = {
             required: ["connected"],
             properties: { connected: { type: "boolean" } },
           },
+        },
+      },
+      UserRole: {
+        type: "string",
+        enum: ["ADMIN", "OPERATOR"],
+      },
+      UserProfile: {
+        type: "object",
+        required: [
+          "id",
+          "name",
+          "email",
+          "role",
+          "isActive",
+          "buildingId",
+          "lastLoginAt",
+          "createdAt",
+          "updatedAt",
+          "building",
+        ],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string", maxLength: 100 },
+          email: { type: "string", format: "email", maxLength: 255 },
+          role: schemaRef("UserRole"),
+          isActive: { type: "boolean" },
+          buildingId: { type: "string", nullable: true },
+          lastLoginAt: { type: "string", format: "date-time", nullable: true },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+          building: {
+            type: "object",
+            nullable: true,
+            required: ["id", "code", "name"],
+            properties: {
+              id: { type: "string" },
+              code: { type: "string" },
+              name: { type: "string" },
+            },
+          },
+        },
+      },
+      LoginResult: {
+        type: "object",
+        required: ["token", "user"],
+        properties: {
+          token: { type: "string", description: "Signed JWT access token" },
+          user: schemaRef("UserProfile"),
+        },
+      },
+      LogoutResult: {
+        type: "object",
+        required: ["loggedOut"],
+        properties: { loggedOut: { type: "boolean", enum: [true] } },
+      },
+      PasswordUpdatedResult: {
+        type: "object",
+        required: ["passwordUpdated"],
+        properties: { passwordUpdated: { type: "boolean", enum: [true] } },
+      },
+      LoginInput: {
+        type: "object",
+        required: ["email", "password"],
+        properties: {
+          email: { type: "string", format: "email", maxLength: 255 },
+          password: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
+        },
+      },
+      StrongPassword: {
+        type: "string",
+        minLength: 8,
+        maxLength: 72,
+        pattern: "^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9]).+$",
+        writeOnly: true,
+        description: "At least 8 characters with uppercase, lowercase, and numeric characters.",
+      },
+      ChangePasswordInput: {
+        type: "object",
+        required: ["currentPassword", "newPassword"],
+        properties: {
+          currentPassword: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
+          newPassword: schemaRef("StrongPassword"),
+        },
+      },
+      UpdateOwnProfileInput: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          email: { type: "string", format: "email", maxLength: 255 },
+        },
+      },
+      CreateUserInput: {
+        type: "object",
+        required: ["name", "email", "password"],
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          email: { type: "string", format: "email", maxLength: 255 },
+          password: schemaRef("StrongPassword"),
+          role: {
+            allOf: [schemaRef("UserRole")],
+            default: "OPERATOR",
+          },
+          buildingId: { type: "string", nullable: true },
+        },
+      },
+      UpdateUserInput: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          email: { type: "string", format: "email", maxLength: 255 },
+          role: schemaRef("UserRole"),
+          isActive: { type: "boolean" },
+          buildingId: { type: "string", nullable: true },
+        },
+      },
+      CreateBuildingInput: {
+        type: "object",
+        required: ["code", "name"],
+        properties: {
+          code: {
+            type: "string",
+            minLength: 1,
+            maxLength: 32,
+            pattern: "^[A-Za-z0-9._-]+$",
+          },
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          address: { type: "string", maxLength: 255, nullable: true },
+          timezone: { type: "string", minLength: 1, maxLength: 50, default: "Asia/Jakarta" },
         },
       },
       Building: {
