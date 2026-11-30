@@ -1,4 +1,7 @@
 import { Router } from "express";
+import { Role } from "@prisma/client";
+import { authenticate, requireRole } from "../../middlewares/auth";
+import { commandLimiter } from "../../middlewares/rateLimiter";
 import { validateRequest } from "../../middlewares/validate";
 import {
   getDevices,
@@ -17,10 +20,17 @@ import {
 
 export const deviceRoutes = Router();
 
+deviceRoutes.use(authenticate);
 deviceRoutes.get("/", validateRequest({ query: listDevicesQuerySchema }), getDevices);
-deviceRoutes.post("/", validateRequest({ body: createDeviceBodySchema }), postDevice);
+deviceRoutes.post(
+  "/",
+  requireRole(Role.ADMIN),
+  validateRequest({ body: createDeviceBodySchema }),
+  postDevice,
+);
 deviceRoutes.patch(
   "/:id/toggle",
+  commandLimiter,
   validateRequest({ params: deviceIdParamsSchema, body: toggleDeviceBodySchema }),
   patchDeviceToggle,
 );
@@ -29,4 +39,9 @@ deviceRoutes.patch(
   validateRequest({ params: deviceIdParamsSchema, body: updateDeviceBodySchema }),
   patchDevice,
 );
-deviceRoutes.delete("/:id", validateRequest({ params: deviceIdParamsSchema }), removeDevice);
+deviceRoutes.delete(
+  "/:id",
+  requireRole(Role.ADMIN),
+  validateRequest({ params: deviceIdParamsSchema }),
+  removeDevice,
+);

@@ -1,13 +1,21 @@
 import { Router } from "express";
-import { z } from "zod";
+import { Role } from "@prisma/client";
+import { authenticate, requireRole } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
-import { getBuildings, getOverview, health } from "./building.controller";
+import { buildingIdParamsSchema, createBuildingBodySchema } from "./building.schema";
+import { getBuildings, getOverview, health, postBuilding } from "./building.controller";
 
 export const buildingRoutes = Router();
-const buildingIdParamsSchema = z.object({ buildingId: z.string().min(1) });
 
 buildingRoutes.get("/health", health);
+buildingRoutes.use("/buildings", authenticate);
 buildingRoutes.get("/buildings", getBuildings);
+buildingRoutes.post(
+  "/buildings",
+  requireRole(Role.ADMIN),
+  validateRequest({ body: createBuildingBodySchema }),
+  postBuilding,
+);
 buildingRoutes.get(
   "/buildings/:buildingId/overview",
   validateRequest({ params: buildingIdParamsSchema }),

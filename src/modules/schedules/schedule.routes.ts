@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { authenticate } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
 import {
   getSchedules,
@@ -15,6 +16,7 @@ import {
 
 export const scheduleRoutes = Router();
 
+scheduleRoutes.use(authenticate);
 scheduleRoutes.get("/", validateRequest({ query: listSchedulesQuerySchema }), getSchedules);
 scheduleRoutes.post("/", validateRequest({ body: createScheduleBodySchema }), postSchedule);
 scheduleRoutes.patch(

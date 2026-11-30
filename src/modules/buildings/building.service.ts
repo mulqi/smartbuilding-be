@@ -1,5 +1,21 @@
 import { prisma } from "../../config/prisma";
 
+export async function createBuilding(input: {
+  code: string;
+  name: string;
+  address?: string | null | undefined;
+  timezone: string;
+}) {
+  return prisma.building.create({
+    data: {
+      code: input.code,
+      name: input.name,
+      timezone: input.timezone,
+      ...(input.address === undefined ? {} : { address: input.address }),
+    },
+  });
+}
+
 export async function listBuildings() {
   return prisma.building.findMany({
     orderBy: { name: "asc" },

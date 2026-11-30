@@ -4,7 +4,8 @@ import { mqttIsConnected } from "../../config/mqtt";
 import { AppError } from "../../middlewares/errorHandler";
 import { getValidated } from "../../middlewares/validate";
 import { sendSuccess } from "../../utils/apiResponse";
-import { getBuildingOverview, listBuildings } from "./building.service";
+import { createBuildingBodySchema } from "./building.schema";
+import { createBuilding, getBuildingOverview, listBuildings } from "./building.service";
 
 export async function health(_request: Request, response: Response): Promise<void> {
   const database = await Promise.allSettled([prisma.$queryRaw`SELECT 1`]);
@@ -23,6 +24,11 @@ export async function health(_request: Request, response: Response): Promise<voi
 
 export async function getBuildings(_request: Request, response: Response): Promise<void> {
   sendSuccess(response, await listBuildings());
+}
+
+export async function postBuilding(_request: Request, response: Response): Promise<void> {
+  const input = getValidated<ReturnType<typeof createBuildingBodySchema.parse>>(response, "body");
+  sendSuccess(response, await createBuilding(input), 201);
 }
 
 export async function getOverview(_request: Request, response: Response): Promise<void> {

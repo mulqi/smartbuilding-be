@@ -2,6 +2,11 @@ import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
 import type { DeviceState, TriggerSource } from "@prisma/client";
 import { env } from "../config/env";
+import {
+  getActivePrincipal,
+  verifyAccessToken,
+  type AuthenticatedUser,
+} from "../modules/auth/auth.service";
 
 export interface DeviceUpdatedEvent {
   deviceId: string;
@@ -49,16 +54,53 @@ interface ServerToClientEvents {
   "schedule:triggered": (payload: ScheduleTriggeredEvent) => void;
 }
 
-let socketServer: Server<ClientToServerEvents, ServerToClientEvents> | null = null;
+interface SocketData {
+  user: AuthenticatedUser | null;
+}
 
-export function initializeSocket(server: HttpServer): Server<ClientToServerEvents, ServerToClientEvents> {
-  socketServer = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
+type SocketServer = Server<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  Record<string, never>,
+  SocketData
+>;
+
+let socketServer: SocketServer | null = null;
+
+export function initializeSocket(server: HttpServer): SocketServer {
+  socketServer = new Server<
+    ClientToServerEvents,
+    ServerToClientEvents,
+    Record<string, never>,
+    SocketData
+  >(server, {
     cors: { origin: env.CORS_ORIGINS, credentials: true },
+  });
+  socketServer.use(async (socket, next) => {
+    const token = getHandshakeToken(socket.handshake.auth.token, socket.handshake.headers.authorization);
+    if (!token) {
+      next(new Error("Unauthorized"));
+      return;
+    }
+
+    try {
+      const userId = verifyAccessToken(token);
+      const user = userId ? await getActivePrincipal(userId) : null;
+      if (!user) {
+        next(new Error("Unauthorized"));
+        return;
+      }
+      socket.data.user = user;
+      next();
+    } catch (error: unknown) {
+      console.error("Socket.IO authentication failed", error);
+      next(new Error("Authentication service unavailable"));
+    }
   });
   return socketServer;
 }
 
-function getSocketServer(): Server<ClientToServerEvents, ServerToClientEvents> {
+function getSocketServer(): SocketServer {
   if (!socketServer) throw new Error("Socket.IO server has not been initialized");
   return socketServer;
 }
@@ -77,4 +119,15 @@ export function emitTelemetryUpdated(payload: TelemetryUpdatedEvent): void {
 
 export function emitScheduleTriggered(payload: ScheduleTriggeredEvent): void {
   getSocketServer().emit("schedule:triggered", payload);
+}
+
+function getHandshakeToken(authToken: unknown, authorization: string | string[] | undefined): string | null {
+  if (typeof authToken === "string" && authToken.trim()) {
+    const value = authToken.trim();
+    return value.startsWith("Bearer ") ? value.slice(7).trim() : value;
+  }
+  if (typeof authorization !== "string") return null;
+  const [scheme, token, ...extra] = authorization.trim().split(/\s+/);
+  if (scheme?.toLowerCase() !== "bearer" || !token || extra.length > 0) return null;
+  return token;
 }

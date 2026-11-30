@@ -7,11 +7,14 @@ import swaggerUi from "swagger-ui-express";
 import { env } from "./config/env";
 import { openApiSpec } from "./config/swagger";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler";
+import { apiLimiter } from "./middlewares/rateLimiter";
+import { authRoutes } from "./modules/auth/auth.routes";
 import { buildingRoutes } from "./modules/buildings/building.routes";
 import { deviceRoutes } from "./modules/devices/device.routes";
 import { nodeRoutes } from "./modules/nodes/node.routes";
 import { scheduleRoutes } from "./modules/schedules/schedule.routes";
 import { telemetryRoutes } from "./modules/telemetry/telemetry.routes";
+import { userRoutes } from "./modules/users/user.routes";
 
 export const app = express();
 
@@ -51,6 +54,9 @@ app.use(
   swaggerUi.setup(openApiSpec, { explorer: true }),
 );
 
+app.use("/api/v1", apiLimiter);
+app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/users", userRoutes);
 app.use("/api/v1", buildingRoutes);
 app.use("/api/v1/nodes", nodeRoutes);
 app.use("/api/v1/devices", deviceRoutes);

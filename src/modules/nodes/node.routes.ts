@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { Role } from "@prisma/client";
+import { authenticate, requireRole } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
 import { createNode, deleteNode, getNodes } from "./node.controller";
 import {
@@ -9,6 +11,17 @@ import {
 
 export const nodeRoutes = Router();
 
+nodeRoutes.use(authenticate);
 nodeRoutes.get("/", validateRequest({ query: listNodesQuerySchema }), getNodes);
-nodeRoutes.post("/", validateRequest({ body: createNodeBodySchema }), createNode);
-nodeRoutes.delete("/:id", validateRequest({ params: nodeIdParamsSchema }), deleteNode);
+nodeRoutes.post(
+  "/",
+  requireRole(Role.ADMIN),
+  validateRequest({ body: createNodeBodySchema }),
+  createNode,
+);
+nodeRoutes.delete(
+  "/:id",
+  requireRole(Role.ADMIN),
+  validateRequest({ params: nodeIdParamsSchema }),
+  deleteNode,
+);
