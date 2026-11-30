@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DeviceCategory {
+  LIGHTING
+  HVAC
+  POWER_OUTLET
+  SECURITY
+  OTHER
+}
+
+enum DeviceState {
+  ON
+  OFF
+}
+
+enum TriggerSource {
+  DASHBOARD
+  SCHEDULE
+  PHYSICAL_SWITCH
+  SYSTEM_FAILSAFE
+}
+
+model Building {
+  id        String           @id @default(cuid())
+  code      String           @unique @db.VarChar(32)
+  name      String           @db.VarChar(100)
+  address   String?          @db.VarChar(255)
+  timezone  String           @default("Asia/Jakarta") @db.VarChar(50)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  nodes     ControllerNode[]
+  devices   Device[]
+}
+
+model ControllerNode {
+  id           String    @id @default(cuid())
+  buildingId   String
+  hardwareUid  String    @unique @db.VarChar(64)
+  name         String    @db.VarChar(100)
+  floorNumber  Int       @db.SmallInt
+  isOnline     Boolean   @default(false)
+  ipAddress    String?   @db.VarChar(45)
+  wifiRssi     Int?      @db.SmallInt
+  lastSeenAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  building     Building  @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  devices      Device[]
+
+  @@index([buildingId, floorNumber])
+}
+
+model Device {
+  id            String            @id @default(cuid())
+  buildingId    String
+  nodeId        String
+  channel       Int               @db.SmallInt
+  name          String            @db.VarChar(100)
+  roomZone      String            @db.VarChar(80)
+  floorNumber   Int               @db.SmallInt
+  category      DeviceCategory    @default(LIGHTING)
+  state         DeviceState       @default(OFF)
+  ratedWatt     Float             @default(0)
+  currentWatt   Float             @default(0)
+  lastToggledAt DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  building      Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  node          ControllerNode    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  schedules     Schedule[]
+  activityLogs  ActivityLog[]
+  energyLogs    HourlyEnergyLog[]
+
+  @@unique([nodeId, channel])
+  @@index([buildingId, floorNumber])
+}
+
+model Schedule {
+  id          String      @id @default(cuid())
+  deviceId    String
+  name        String      @db.VarChar(80)
+  actionState DeviceState
+  timeOfDay   String      @db.VarChar(5)
+  daysOfWeek  Int[]       @db.SmallInt
+  isEnabled   Boolean     @default(true)
+  lastRunAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  device      Device      @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([isEnabled, timeOfDay])
+}
+
+model ActivityLog {
+  id        String        @id @default(cuid())
+  deviceId  String
+  state     DeviceState
+  source    TriggerSource @default(DASHBOARD)
+  note      String?       @db.VarChar(160)
+  createdAt DateTime      @default(now())
+
+  device    Device        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, createdAt(sort: Desc)])
+}
+
+model HourlyEnergyLog {
+  id           String   @id @default(cuid())
+  deviceId     String
+  recordedHour DateTime
+  sampleCount  Int      @default(1)
+  avgWatt      Float    @default(0)
+  energyWh     Float    @default(0)
+
+  device       Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, recordedHour])
+}

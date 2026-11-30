@@ -1,0 +1,106 @@
+import "dotenv/config";
+import { DeviceCategory, PrismaClient } from "@prisma/client";
+
+const prisma = new PrismaClient();
+
+const floors = [
+  {
+    floorNumber: 1,
+    node: { hardwareUid: "GV-ESP32-0001", name: "Ground Floor Controller" },
+    devices: [
+      { channel: 1, name: "Lobby Downlights", roomZone: "Main Lobby", category: DeviceCategory.LIGHTING, ratedWatt: 180 },
+      { channel: 2, name: "Reception Lighting", roomZone: "Reception", category: DeviceCategory.LIGHTING, ratedWatt: 90 },
+      { channel: 3, name: "Lobby Air Conditioning", roomZone: "Main Lobby", category: DeviceCategory.HVAC, ratedWatt: 1200 },
+      { channel: 4, name: "Entrance CCTV", roomZone: "Main Entrance", category: DeviceCategory.SECURITY, ratedWatt: 24 },
+    ],
+  },
+  {
+    floorNumber: 2,
+    node: { hardwareUid: "GV-ESP32-0002", name: "Second Floor Controller" },
+    devices: [
+      { channel: 1, name: "Open Office Lighting", roomZone: "Open Office", category: DeviceCategory.LIGHTING, ratedWatt: 240 },
+      { channel: 2, name: "Meeting Room Lighting", roomZone: "Meeting Room", category: DeviceCategory.LIGHTING, ratedWatt: 120 },
+      { channel: 3, name: "Office Air Conditioning", roomZone: "Open Office", category: DeviceCategory.HVAC, ratedWatt: 1500 },
+      { channel: 4, name: "Printer Outlet", roomZone: "Print Area", category: DeviceCategory.POWER_OUTLET, ratedWatt: 600 },
+    ],
+  },
+  {
+    floorNumber: 3,
+    node: { hardwareUid: "GV-ESP32-0003", name: "Third Floor Controller" },
+    devices: [
+      { channel: 1, name: "Training Room Lighting", roomZone: "Training Room", category: DeviceCategory.LIGHTING, ratedWatt: 200 },
+      { channel: 2, name: "Pantry Lighting", roomZone: "Pantry", category: DeviceCategory.LIGHTING, ratedWatt: 75 },
+      { channel: 3, name: "Training Room Air Conditioning", roomZone: "Training Room", category: DeviceCategory.HVAC, ratedWatt: 1800 },
+      { channel: 4, name: "Network Rack Outlet", roomZone: "IT Closet", category: DeviceCategory.POWER_OUTLET, ratedWatt: 350 },
+    ],
+  },
+];
+
+async function seed(): Promise<void> {
+  const building = await prisma.building.upsert({
+    where: { code: "GARDA-HQ" },
+    create: {
+      code: "GARDA-HQ",
+      name: "GardaVolt Headquarters",
+      address: "Jakarta, Indonesia",
+      timezone: "Asia/Jakarta",
+    },
+    update: {
+      name: "GardaVolt Headquarters",
+      address: "Jakarta, Indonesia",
+      timezone: "Asia/Jakarta",
+    },
+  });
+
+  for (const floor of floors) {
+    const node = await prisma.controllerNode.upsert({
+      where: { hardwareUid: floor.node.hardwareUid },
+      create: {
+        buildingId: building.id,
+        hardwareUid: floor.node.hardwareUid,
+        name: floor.node.name,
+        floorNumber: floor.floorNumber,
+      },
+      update: {
+        buildingId: building.id,
+        name: floor.node.name,
+        floorNumber: floor.floorNumber,
+      },
+    });
+
+    for (const device of floor.devices) {
+      await prisma.device.upsert({
+        where: { nodeId_channel: { nodeId: node.id, channel: device.channel } },
+        create: {
+          buildingId: building.id,
+          nodeId: node.id,
+          channel: device.channel,
+          name: device.name,
+          roomZone: device.roomZone,
+          floorNumber: floor.floorNumber,
+          category: device.category,
+          ratedWatt: device.ratedWatt,
+        },
+        update: {
+          buildingId: building.id,
+          name: device.name,
+          roomZone: device.roomZone,
+          floorNumber: floor.floorNumber,
+          category: device.category,
+          ratedWatt: device.ratedWatt,
+        },
+      });
+    }
+  }
+
+  console.info("Seeded 1 building, 3 floors, 3 controller nodes, and 12 devices");
+}
+
+seed()
+  .catch((error: unknown) => {
+    console.error("Database seed failed", error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
