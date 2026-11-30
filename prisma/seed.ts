@@ -1,5 +1,7 @@
 import "dotenv/config";
-import { DeviceCategory, PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
+import { DeviceCategory, PrismaClient, Role } from "@prisma/client";
+import { strongPasswordSchema } from "../src/modules/users/user.schema";
 
 const prisma = new PrismaClient();
 
@@ -37,6 +39,8 @@ const floors = [
 ];
 
 async function seed(): Promise<void> {
+  const adminPassword = strongPasswordSchema.parse(process.env.SEED_ADMIN_PASSWORD);
+  const operatorPassword = strongPasswordSchema.parse(process.env.SEED_OPERATOR_PASSWORD);
   const building = await prisma.building.upsert({
     where: { code: "GARDA-HQ" },
     create: {
@@ -93,7 +97,51 @@ async function seed(): Promise<void> {
     }
   }
 
-  console.info("Seeded 1 building, 3 floors, 3 controller nodes, and 12 devices");
+  await Promise.all([
+    seedUser({
+      name: "GardaVolt Administrator",
+      email: "admin@gardavolt.id",
+      password: adminPassword,
+      role: Role.ADMIN,
+      buildingId: building.id,
+    }),
+    seedUser({
+      name: "GardaVolt Operator",
+      email: "operator@gardavolt.id",
+      password: operatorPassword,
+      role: Role.OPERATOR,
+      buildingId: building.id,
+    }),
+  ]);
+
+  console.info("Seeded 1 building, 3 floors, 3 controller nodes, 12 devices, and 2 users");
+}
+
+async function seedUser(input: {
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+  buildingId: string;
+}): Promise<void> {
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  await prisma.user.upsert({
+    where: { email: input.email },
+    create: {
+      name: input.name,
+      email: input.email,
+      passwordHash,
+      role: input.role,
+      buildingId: input.buildingId,
+    },
+    update: {
+      name: input.name,
+      passwordHash,
+      role: input.role,
+      isActive: true,
+      buildingId: input.buildingId,
+    },
+  });
 }
 
 seed()

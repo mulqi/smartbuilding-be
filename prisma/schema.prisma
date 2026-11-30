@@ -27,6 +27,15 @@ enum TriggerSource {
   SYSTEM_FAILSAFE
 }
 
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+enum AuthAuditAction {
+  LOGOUT
+}
+
 model Building {
   id        String           @id @default(cuid())
   code      String           @unique @db.VarChar(32)
@@ -38,6 +47,39 @@ model Building {
 
   nodes     ControllerNode[]
   devices   Device[]
+  users     User[]
+}
+
+model User {
+  id           String          @id @default(cuid())
+  name         String          @db.VarChar(100)
+  email        String          @unique @db.VarChar(255)
+  passwordHash String          @db.VarChar(255)
+  role         Role            @default(OPERATOR)
+  isActive     Boolean         @default(true)
+  buildingId   String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  building     Building?       @relation(fields: [buildingId], references: [id], onDelete: SetNull)
+  auditLogs    AuthAuditLog[]
+
+  @@index([buildingId, role])
+}
+
+model AuthAuditLog {
+  id         String          @id @default(cuid())
+  userId     String?
+  actorEmail String          @db.VarChar(255)
+  action     AuthAuditAction
+  ipAddress  String?         @db.VarChar(45)
+  userAgent  String?         @db.VarChar(255)
+  createdAt  DateTime        @default(now())
+
+  user       User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
 }
 
 model ControllerNode {
