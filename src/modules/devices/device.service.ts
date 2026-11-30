@@ -1,0 +1,160 @@
+import { DeviceState, TriggerSource } from "@prisma/client";
+import { prisma } from "../../config/prisma";
+import { publishCommand } from "../../config/mqtt";
+import { AppError } from "../../middlewares/errorHandler";
+import { emitDeviceUpdated } from "../../realtime/socket";
+
+type DeviceStateSource = "DASHBOARD" | "SCHEDULE" | "PHYSICAL_SWITCH" | "COMMAND_ACK";
+
+export async function listDevices(filters: {
+  buildingId?: string | undefined;
+  floorNumber?: number | undefined;
+  category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
+}) {
+  return prisma.device.findMany({
+    where: {
+      ...(filters.buildingId ? { buildingId: filters.buildingId } : {}),
+      ...(filters.floorNumber === undefined ? {} : { floorNumber: filters.floorNumber }),
+      ...(filters.category ? { category: filters.category } : {}),
+    },
+    orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
+    include: {
+      node: { select: { id: true, name: true, hardwareUid: true, isOnline: true } },
+    },
+  });
+}
+
+export async function createDevice(input: {
+  buildingId: string;
+  nodeId: string;
+  channel: number;
+  name: string;
+  roomZone: string;
+  floorNumber: number;
+  category: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER";
+  ratedWatt: number;
+}) {
+  const node = await prisma.controllerNode.findUnique({ where: { id: input.nodeId } });
+  if (!node || node.buildingId !== input.buildingId) {
+    throw new AppError("Controller node was not found in the selected building", 404, "NODE_NOT_FOUND");
+  }
+  if (node.floorNumber !== input.floorNumber) {
+    throw new AppError("Device floor must match its controller node", 400, "FLOOR_MISMATCH");
+  }
+  return prisma.device.create({ data: input });
+}
+
+export async function updateDevice(
+  id: string,
+  input: {
+    name?: string | undefined;
+    roomZone?: string | undefined;
+    category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
+    ratedWatt?: number | undefined;
+  },
+) {
+  return prisma.device.update({
+    where: { id },
+    data: {
+      ...(input.name === undefined ? {} : { name: input.name }),
+      ...(input.roomZone === undefined ? {} : { roomZone: input.roomZone }),
+      ...(input.category === undefined ? {} : { category: input.category }),
+      ...(input.ratedWatt === undefined ? {} : { ratedWatt: input.ratedWatt }),
+    },
+  });
+}
+
+export async function deleteDevice(id: string) {
+  return prisma.device.delete({ where: { id } });
+}
+
+export async function toggleDevice(
+  id: string,
+  state: DeviceState,
+  source: "DASHBOARD" | "SCHEDULE" = "DASHBOARD",
+): Promise<void> {
+  const device = await prisma.device.findUnique({
+    where: { id },
+    include: { node: true, building: true },
+  });
+  if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+
+  await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state);
+  await updateDeviceState(device.id, state, source);
+}
+
+export async function updateDeviceState(
+  id: string,
+  state: DeviceState,
+  source: DeviceStateSource,
+  reportedWatt?: number,
+): Promise<void> {
+  const existing = await prisma.device.findUnique({
+    where: { id },
+    include: { node: true },
+  });
+  if (!existing) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+
+  const currentWatt =
+    state === DeviceState.OFF
+      ? 0
+      : reportedWatt ?? (existing.currentWatt > 0 ? existing.currentWatt : existing.ratedWatt);
+  const now = new Date();
+  const triggerSource: TriggerSource =
+    source === "PHYSICAL_SWITCH"
+      ? TriggerSource.PHYSICAL_SWITCH
+      : source === "SCHEDULE"
+        ? TriggerSource.SCHEDULE
+        : TriggerSource.DASHBOARD;
+
+  const updated = await prisma.$transaction(async (transaction) => {
+    const device = await transaction.device.update({
+      where: { id },
+      data: { state, currentWatt, lastToggledAt: now },
+    });
+    if (source !== "COMMAND_ACK") {
+      await transaction.activityLog.create({
+        data: { deviceId: id, state, source: triggerSource },
+      });
+    }
+    return device;
+  });
+
+  emitDeviceUpdated({
+    deviceId: updated.id,
+    buildingId: updated.buildingId,
+    floorNumber: updated.floorNumber,
+    state: updated.state,
+    currentWatt: updated.currentWatt,
+    lastToggledAt: updated.lastToggledAt,
+    source: triggerSource,
+  });
+}
+
+export async function handleReportedState(input: {
+  buildingCode: string;
+  hardwareUid: string;
+  channel: number;
+  state: DeviceState;
+  watt?: number;
+  physical: boolean;
+}): Promise<boolean> {
+  const device = await prisma.device.findFirst({
+    where: {
+      channel: input.channel,
+      node: {
+        hardwareUid: input.hardwareUid,
+        building: { code: input.buildingCode },
+      },
+    },
+  });
+  if (!device) return false;
+
+  await updateDeviceState(
+    device.id,
+    input.state,
+    input.physical ? "PHYSICAL_SWITCH" : "COMMAND_ACK",
+    input.watt,
+  );
+  return true;
+}

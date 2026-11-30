@@ -1,0 +1,47 @@
+import type { Request, Response } from "express";
+import { DeviceState } from "@prisma/client";
+import { sendSuccess } from "../../utils/apiResponse";
+import { getValidated } from "../../middlewares/validate";
+import {
+  createDeviceBodySchema,
+  deviceIdParamsSchema,
+  listDevicesQuerySchema,
+  toggleDeviceBodySchema,
+  updateDeviceBodySchema,
+} from "./device.schema";
+import {
+  createDevice,
+  deleteDevice,
+  listDevices,
+  toggleDevice,
+  updateDevice,
+} from "./device.service";
+
+export async function getDevices(_request: Request, response: Response): Promise<void> {
+  const filters = getValidated<ReturnType<typeof listDevicesQuerySchema.parse>>(response, "query");
+  sendSuccess(response, await listDevices(filters));
+}
+
+export async function postDevice(_request: Request, response: Response): Promise<void> {
+  const input = getValidated<ReturnType<typeof createDeviceBodySchema.parse>>(response, "body");
+  sendSuccess(response, await createDevice(input), 201);
+}
+
+export async function patchDevice(_request: Request, response: Response): Promise<void> {
+  const params = getValidated<ReturnType<typeof deviceIdParamsSchema.parse>>(response, "params");
+  const input = getValidated<ReturnType<typeof updateDeviceBodySchema.parse>>(response, "body");
+  sendSuccess(response, await updateDevice(params.id, input));
+}
+
+export async function patchDeviceToggle(_request: Request, response: Response): Promise<void> {
+  const params = getValidated<ReturnType<typeof deviceIdParamsSchema.parse>>(response, "params");
+  const input = getValidated<ReturnType<typeof toggleDeviceBodySchema.parse>>(response, "body");
+  await toggleDevice(params.id, input.state as DeviceState);
+  sendSuccess(response, { id: params.id, state: input.state });
+}
+
+export async function removeDevice(_request: Request, response: Response): Promise<void> {
+  const params = getValidated<ReturnType<typeof deviceIdParamsSchema.parse>>(response, "params");
+  await deleteDevice(params.id);
+  sendSuccess(response, { id: params.id });
+}

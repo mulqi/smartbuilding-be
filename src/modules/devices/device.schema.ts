@@ -1,0 +1,34 @@
+import { z } from "zod";
+
+const categorySchema = z.enum(["LIGHTING", "HVAC", "POWER_OUTLET", "SECURITY", "OTHER"]);
+const stateSchema = z.enum(["ON", "OFF"]);
+
+export const deviceIdParamsSchema = z.object({ id: z.string().min(1) });
+
+export const listDevicesQuerySchema = z.object({
+  buildingId: z.string().min(1).optional(),
+  floorNumber: z.coerce.number().int().min(0).max(32767).optional(),
+  category: categorySchema.optional(),
+});
+
+export const createDeviceBodySchema = z.object({
+  buildingId: z.string().min(1),
+  nodeId: z.string().min(1),
+  channel: z.number().int().min(1).max(32767),
+  name: z.string().trim().min(1).max(100),
+  roomZone: z.string().trim().min(1).max(80),
+  floorNumber: z.number().int().min(0).max(32767),
+  category: categorySchema,
+  ratedWatt: z.number().finite().min(0),
+});
+
+export const updateDeviceBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    roomZone: z.string().trim().min(1).max(80).optional(),
+    category: categorySchema.optional(),
+    ratedWatt: z.number().finite().min(0).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, "At least one field must be provided");
+
+export const toggleDeviceBodySchema = z.object({ state: stateSchema });
