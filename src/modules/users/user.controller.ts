@@ -5,6 +5,7 @@ import { sendSuccess } from "../../utils/apiResponse";
 import {
   changePasswordBodySchema,
   createUserBodySchema,
+  setRecoveryPinBodySchema,
   updateProfileBodySchema,
   updateUserBodySchema,
   userIdParamsSchema,
@@ -14,6 +15,7 @@ import {
   createUser,
   deleteUser,
   listUsers,
+  setOwnRecoveryPin,
   updateOwnProfile,
   updateUser,
 } from "./user.service";
@@ -36,8 +38,23 @@ export async function patchOwnProfile(request: Request, response: Response): Pro
 export async function patchOwnPassword(request: Request, response: Response): Promise<void> {
   const user = getAuthenticatedUser(request);
   const input = getValidated<ReturnType<typeof changePasswordBodySchema.parse>>(response, "body");
-  await changeOwnPassword(user.id, input.currentPassword, input.newPassword);
+  await changeOwnPassword(
+    user.id,
+    input.currentPassword,
+    input.newPassword,
+    input.confirmPassword,
+  );
   sendSuccess(response, { passwordUpdated: true });
+}
+
+export async function postOwnRecoveryPin(request: Request, response: Response): Promise<void> {
+  const user = getAuthenticatedUser(request);
+  const input = getValidated<ReturnType<typeof setRecoveryPinBodySchema.parse>>(
+    response,
+    "body",
+  );
+  await setOwnRecoveryPin(user.id, input.currentPassword, input.recoveryPin);
+  sendSuccess(response, { recoveryPinUpdated: true });
 }
 
 export async function patchUser(request: Request, response: Response): Promise<void> {

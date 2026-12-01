@@ -9,7 +9,7 @@ import type { AuthenticatedUser } from "../auth/auth.service";
 const publicUserSelect = {
   id: true,
   name: true,
-  email: true,
+  username: true,
   role: true,
   isActive: true,
   buildingId: true,
@@ -24,14 +24,14 @@ const publicUserSelect = {
 export async function listUsers(actor: AuthenticatedUser) {
   return prisma.user.findMany({
     where: getBuildingScope(actor),
-    orderBy: [{ name: "asc" }, { email: "asc" }],
+    orderBy: [{ name: "asc" }, { username: "asc" }],
     select: publicUserSelect,
   });
 }
 
 export async function createUser(input: {
   name: string;
-  email: string;
+  username: string;
   password: string;
   role: Role;
   buildingId?: string | null | undefined;
@@ -60,7 +60,7 @@ export async function createUser(input: {
   return prisma.user.create({
     data: {
       name: input.name,
-      email: input.email,
+      username: input.username,
       passwordHash,
       role: input.role,
       buildingId,
@@ -71,13 +71,13 @@ export async function createUser(input: {
 
 export async function updateOwnProfile(
   userId: string,
-  input: { name?: string | undefined; email?: string | undefined },
+  input: { name?: string | undefined; username?: string | undefined },
 ) {
   return prisma.user.update({
     where: { id: userId },
     data: {
       ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.email === undefined ? {} : { email: input.email }),
+      ...(input.username === undefined ? {} : { username: input.username }),
     },
     select: publicUserSelect,
   });
@@ -87,6 +87,7 @@ export async function changeOwnPassword(
   userId: string,
   currentPassword: string,
   newPassword: string,
+  confirmPassword: string,
 ): Promise<void> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -97,16 +98,38 @@ export async function changeOwnPassword(
   if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
     throw new AppError("Current password is incorrect", 400, "INVALID_CURRENT_PASSWORD");
   }
+  if (newPassword !== confirmPassword) {
+    throw new AppError("New password and confirmation do not match", 400, "PASSWORD_CONFIRMATION_MISMATCH");
+  }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
   await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+}
+
+export async function setOwnRecoveryPin(
+  userId: string,
+  currentPassword: string,
+  recoveryPin: string,
+): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { passwordHash: true },
+  });
+  if (!user) throw new AppError("User not found", 404, "USER_NOT_FOUND");
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+    throw new AppError("Current password is incorrect", 400, "INVALID_CURRENT_PASSWORD");
+  }
+
+  const recoveryPinHash = await bcrypt.hash(recoveryPin, 12);
+  await prisma.user.update({ where: { id: userId }, data: { recoveryPinHash } });
 }
 
 export async function updateUser(
   id: string,
   input: {
     name?: string | undefined;
-    email?: string | undefined;
+    username?: string | undefined;
+    password?: string | undefined;
     role?: Role | undefined;
     isActive?: boolean | undefined;
     buildingId?: string | null | undefined;
@@ -144,6 +167,10 @@ export async function updateUser(
   }
 
   if (input.buildingId !== undefined) await assertBuildingExists(input.buildingId);
+  const passwordHash =
+    input.password === undefined || input.password === ""
+      ? undefined
+      : await bcrypt.hash(input.password, 12);
   const buildingId =
     actor.role === Role.SUPER_ADMIN && input.role === Role.SUPER_ADMIN
       ? null
@@ -152,7 +179,8 @@ export async function updateUser(
     where: { id },
     data: {
       ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.email === undefined ? {} : { email: input.email }),
+      ...(input.username === undefined ? {} : { username: input.username }),
+      ...(passwordHash === undefined ? {} : { passwordHash }),
       ...(input.role === undefined ? {} : { role: input.role }),
       ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
       ...(buildingId === undefined ? {} : { buildingId }),

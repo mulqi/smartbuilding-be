@@ -6,6 +6,7 @@ import {
   getUsers,
   patchOwnPassword,
   patchOwnProfile,
+  postOwnRecoveryPin,
   patchUser,
   postUser,
   removeUser,
@@ -13,6 +14,7 @@ import {
 import {
   changePasswordBodySchema,
   createUserBodySchema,
+  setRecoveryPinBodySchema,
   updateProfileBodySchema,
   updateUserBodySchema,
   userIdParamsSchema,
@@ -26,6 +28,11 @@ userRoutes.patch(
   "/me/password",
   validateRequest({ body: changePasswordBodySchema }),
   patchOwnPassword,
+);
+userRoutes.post(
+  "/me/recovery-pin",
+  validateRequest({ body: setRecoveryPinBodySchema }),
+  postOwnRecoveryPin,
 );
 
 userRoutes.get("/", requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN), getUsers);

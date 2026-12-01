@@ -2,16 +2,23 @@ import type { Request, Response } from "express";
 import { getAuthenticatedUser } from "../../middlewares/auth";
 import { getValidated } from "../../middlewares/validate";
 import { sendSuccess } from "../../utils/apiResponse";
-import { loginBodySchema } from "./auth.schema";
+import { loginBodySchema, resetPasswordBodySchema } from "./auth.schema";
 import {
   authenticateCredentials,
   getUserProfile,
   recordLogout,
+  resetPasswordWithRecoveryPin,
 } from "./auth.service";
 
 export async function login(_request: Request, response: Response): Promise<void> {
   const input = getValidated<ReturnType<typeof loginBodySchema.parse>>(response, "body");
-  sendSuccess(response, await authenticateCredentials(input.email, input.password));
+  sendSuccess(response, await authenticateCredentials(input.username, input.password));
+}
+
+export async function resetPassword(_request: Request, response: Response): Promise<void> {
+  const input = getValidated<ReturnType<typeof resetPasswordBodySchema.parse>>(response, "body");
+  await resetPasswordWithRecoveryPin(input);
+  sendSuccess(response, { passwordReset: true });
 }
 
 export async function getMe(request: Request, response: Response): Promise<void> {

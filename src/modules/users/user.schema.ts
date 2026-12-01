@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-const emailSchema = z
-  .string()
-  .trim()
-  .email()
-  .max(255)
-  .transform((email) => email.toLowerCase());
+export const usernameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,32}$/);
 
 export const strongPasswordSchema = z
   .string()
@@ -23,18 +18,29 @@ const userIdParamsSchema = z.object({ id: z.string().min(1) });
 export const updateProfileBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
-    email: emailSchema.optional(),
+    username: usernameSchema.optional(),
   })
   .refine((input) => Object.keys(input).length > 0, "Provide at least one profile field");
 
-export const changePasswordBodySchema = z.object({
+export const changePasswordBodySchema = z
+  .object({
+    currentPassword: z.string().min(1).max(72),
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string(),
+  })
+  .refine((input) => input.newPassword === input.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match",
+  });
+
+export const setRecoveryPinBodySchema = z.object({
   currentPassword: z.string().min(1).max(72),
-  newPassword: strongPasswordSchema,
+  recoveryPin: z.string().regex(/^\d{6}$/),
 });
 
 export const createUserBodySchema = z.object({
   name: z.string().trim().min(1).max(100),
-  email: emailSchema,
+  username: usernameSchema,
   password: strongPasswordSchema,
   role: z.enum(["SUPER_ADMIN", "BUILDING_ADMIN", "OPERATOR"]).default("OPERATOR"),
   buildingId: z.string().min(1).nullable().optional(),
@@ -43,7 +49,8 @@ export const createUserBodySchema = z.object({
 export const updateUserBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
-    email: emailSchema.optional(),
+    username: usernameSchema.optional(),
+    password: z.union([z.literal(""), strongPasswordSchema]).optional(),
     role: z.enum(["SUPER_ADMIN", "BUILDING_ADMIN", "OPERATOR"]).optional(),
     isActive: z.boolean().optional(),
     buildingId: z.string().min(1).nullable().optional(),
