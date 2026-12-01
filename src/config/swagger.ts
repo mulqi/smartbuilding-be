@@ -108,6 +108,8 @@ const successOrFailure = (
 ): JsonObject => ({
   [statusCode]: successResponse(description, dataSchema, metaSchema),
   "400": errorResponse("Request validation failed"),
+  "401": errorResponse("Authentication required"),
+  "403": errorResponse("User is not permitted to access this scope"),
   ...genericFailureResponses,
 });
 
@@ -117,18 +119,18 @@ export const openApiSpec: JsonObject = {
     title: "GardaVolt Smart Building API",
     version: "1.0.0",
     description:
-      "REST API for building overviews, ESP32 controller nodes, devices, schedules, telemetry, and activity logs.",
+      "REST API for building overviews, ESP32 controller nodes, devices, schedules, telemetry, and activity logs. Data access is scoped by SUPER_ADMIN, BUILDING_ADMIN, and OPERATOR roles.",
   },
   servers: [{ url: "/api/v1", description: "Current server" }],
   tags: [
     { name: "Health", description: "Service and dependency health" },
     { name: "Authentication", description: "Bearer token authentication" },
     { name: "Users", description: "User profiles, settings, and administration" },
-    { name: "Buildings", description: "Building metadata and floor overviews" },
-    { name: "Controller Nodes", description: "ESP32 controller provisioning" },
-    { name: "Devices", description: "Relay device provisioning and control" },
-    { name: "Schedules", description: "Device automation schedules" },
-    { name: "Telemetry", description: "Hourly energy summaries and activity logs" },
+    { name: "Buildings", description: "Building metadata and tenant-scoped floor overviews" },
+    { name: "Controller Nodes", description: "Tenant-scoped ESP32 controller provisioning" },
+    { name: "Devices", description: "Tenant-scoped relay device provisioning and control" },
+    { name: "Schedules", description: "Tenant-scoped device automation schedules" },
+    { name: "Telemetry", description: "Tenant-scoped energy summaries and activity logs" },
   ],
   paths: {
     "/health": {
@@ -196,23 +198,23 @@ export const openApiSpec: JsonObject = {
       ),
     },
     "/users": {
-      get: operation("Users", "List users (ADMIN role required)", {
+      get: operation("Users", "List users (SUPER_ADMIN or BUILDING_ADMIN)", {
         "200": successResponse("User list", {
           type: "array",
           items: schemaRef("UserProfile"),
         }),
         "401": errorResponse("Authentication required"),
-        "403": errorResponse("ADMIN role required"),
+        "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
         ...genericFailureResponses,
       }),
       post: operation(
         "Users",
-        "Create a user (ADMIN role required)",
+        "Create a user. BUILDING_ADMIN can create OPERATOR users only in their building.",
         {
           "201": successResponse("User created", schemaRef("UserProfile")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("ADMIN role required"),
+          "403": errorResponse("Role is not permitted for this administrator"),
           "404": errorResponse("Building not found"),
           "409": errorResponse("Email address is already in use"),
           ...genericFailureResponses,
@@ -224,12 +226,12 @@ export const openApiSpec: JsonObject = {
     "/users/{id}": {
       patch: operation(
         "Users",
-        "Update a user (ADMIN role required)",
+        "Update a user (SUPER_ADMIN globally, BUILDING_ADMIN for operators in their building)",
         {
           "200": successResponse("User updated", schemaRef("UserProfile")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("ADMIN role required"),
+          "403": errorResponse("User is outside the administrator's permitted scope"),
           "404": errorResponse("User or building not found"),
           "409": errorResponse("Email address is already in use"),
           ...genericFailureResponses,
@@ -239,12 +241,12 @@ export const openApiSpec: JsonObject = {
       ),
       delete: operation(
         "Users",
-        "Delete a user (ADMIN role required)",
+        "Delete a user (SUPER_ADMIN globally, BUILDING_ADMIN for operators in their building)",
         {
           "200": successResponse("User deleted", schemaRef("DeletedResource")),
           "400": errorResponse("An administrator cannot delete their own account"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("ADMIN role required"),
+          "403": errorResponse("User is outside the administrator's permitted scope"),
           "404": errorResponse("User not found"),
           ...genericFailureResponses,
         },
@@ -254,7 +256,7 @@ export const openApiSpec: JsonObject = {
     "/buildings": {
       get: operation(
         "Buildings",
-        "List registered buildings",
+        "List all buildings for SUPER_ADMIN or the assigned building for other roles",
         successOrFailure(
           { type: "array", items: schemaRef("BuildingListItem") },
           "Building list",
@@ -262,12 +264,12 @@ export const openApiSpec: JsonObject = {
       ),
       post: operation(
         "Buildings",
-        "Create a building (ADMIN role required)",
+        "Create a building (SUPER_ADMIN only)",
         {
           "201": successResponse("Building created", schemaRef("Building")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("ADMIN role required"),
+          "403": errorResponse("SUPER_ADMIN role required"),
           "409": errorResponse("Building code already exists"),
           ...genericFailureResponses,
         },
@@ -280,13 +282,44 @@ export const openApiSpec: JsonObject = {
         }),
       ),
     },
+    "/buildings/{id}": {
+      patch: operation(
+        "Buildings",
+        "Update a building (SUPER_ADMIN only)",
+        {
+          "200": successResponse("Building updated", schemaRef("Building")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN role required"),
+          "404": errorResponse("Building not found"),
+          "409": errorResponse("Building code already exists"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Building record ID")],
+        jsonRequestBody("Building fields to update", "UpdateBuildingInput"),
+      ),
+      delete: operation(
+        "Buildings",
+        "Delete a building and its resources (SUPER_ADMIN only)",
+        {
+          "200": successResponse("Building deleted", schemaRef("DeletedResource")),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN role required"),
+          "404": errorResponse("Building not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Building record ID")],
+      ),
+    },
     "/buildings/{buildingId}/overview": {
       get: operation(
         "Buildings",
-        "Get building metrics and devices grouped by floor",
+        "Get metrics and devices for an accessible building, grouped by floor",
         {
           "200": successResponse("Building overview", schemaRef("BuildingOverview")),
           "400": errorResponse("Invalid building identifier"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to a building"),
           "404": errorResponse("Building not found"),
           ...genericFailureResponses,
         },
@@ -311,10 +344,12 @@ export const openApiSpec: JsonObject = {
       ),
       post: operation(
         "Controller Nodes",
-        "Register an ESP32 controller node",
+        "Register an ESP32 controller node (SUPER_ADMIN or BUILDING_ADMIN)",
         {
           "201": successResponse("Controller node registered", schemaRef("ControllerNode")),
           "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
           "404": errorResponse("Building not found"),
           "409": errorResponse("Hardware UID already exists"),
           ...genericFailureResponses,
@@ -331,10 +366,12 @@ export const openApiSpec: JsonObject = {
     "/nodes/{id}": {
       delete: operation(
         "Controller Nodes",
-        "Delete a controller node and its channels",
+        "Delete a controller node in scope (SUPER_ADMIN or BUILDING_ADMIN)",
         {
           "200": successResponse("Controller node deleted", schemaRef("DeletedResource")),
           "400": errorResponse("Invalid node identifier"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
           "404": errorResponse("Controller node not found"),
           ...genericFailureResponses,
         },
@@ -373,10 +410,12 @@ export const openApiSpec: JsonObject = {
       ),
       post: operation(
         "Devices",
-        "Provision a device on a controller node",
+        "Provision a device in scope (SUPER_ADMIN or BUILDING_ADMIN)",
         {
           "201": successResponse("Device created", schemaRef("Device")),
           "400": errorResponse("Invalid device data, channel, or floor"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
           "404": errorResponse("Building or controller node not found"),
           "409": errorResponse("Channel is already assigned on this node"),
           ...genericFailureResponses,
@@ -397,10 +436,12 @@ export const openApiSpec: JsonObject = {
     "/devices/{id}": {
       patch: operation(
         "Devices",
-        "Update device metadata",
+        "Update device metadata (SUPER_ADMIN or BUILDING_ADMIN)",
         {
           "200": successResponse("Device updated", schemaRef("Device")),
           "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
           "404": errorResponse("Device not found"),
           ...genericFailureResponses,
         },
@@ -414,10 +455,12 @@ export const openApiSpec: JsonObject = {
       ),
       delete: operation(
         "Devices",
-        "Delete a device",
+        "Delete a device in scope (SUPER_ADMIN or BUILDING_ADMIN)",
         {
           "200": successResponse("Device deleted", schemaRef("DeletedResource")),
           "400": errorResponse("Invalid device identifier"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN or BUILDING_ADMIN role required"),
           "404": errorResponse("Device not found"),
           ...genericFailureResponses,
         },
@@ -431,6 +474,8 @@ export const openApiSpec: JsonObject = {
         {
           "200": successResponse("Device state command accepted", schemaRef("ToggleResult")),
           "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to the device's building"),
           "404": errorResponse("Device not found"),
           "502": errorResponse("MQTT command could not be published"),
           "503": errorResponse("MQTT broker is unavailable"),
@@ -464,6 +509,8 @@ export const openApiSpec: JsonObject = {
         {
           "201": successResponse("Schedule created", schemaRef("Schedule")),
           "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to the device's building"),
           "404": errorResponse("Device not found"),
           ...genericFailureResponses,
         },
@@ -485,6 +532,8 @@ export const openApiSpec: JsonObject = {
         {
           "200": successResponse("Schedule updated", schemaRef("Schedule")),
           "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to the schedule's building"),
           "404": errorResponse("Schedule not found"),
           ...genericFailureResponses,
         },
@@ -499,6 +548,8 @@ export const openApiSpec: JsonObject = {
         {
           "200": successResponse("Schedule deleted", schemaRef("DeletedResource")),
           "400": errorResponse("Invalid schedule identifier"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to the schedule's building"),
           "404": errorResponse("Schedule not found"),
           ...genericFailureResponses,
         },
@@ -617,7 +668,7 @@ export const openApiSpec: JsonObject = {
       },
       UserRole: {
         type: "string",
-        enum: ["ADMIN", "OPERATOR"],
+        enum: ["SUPER_ADMIN", "BUILDING_ADMIN", "OPERATOR"],
       },
       UserProfile: {
         type: "object",
@@ -715,13 +766,19 @@ export const openApiSpec: JsonObject = {
           role: {
             allOf: [schemaRef("UserRole")],
             default: "OPERATOR",
+            description: "BUILDING_ADMIN callers may create OPERATOR users only.",
           },
-          buildingId: { type: "string", nullable: true },
+          buildingId: {
+            type: "string",
+            nullable: true,
+            description: "Required for BUILDING_ADMIN and OPERATOR users; must be the caller's building for BUILDING_ADMIN callers.",
+          },
         },
       },
       UpdateUserInput: {
         type: "object",
         minProperties: 1,
+        description: "BUILDING_ADMIN callers may update OPERATOR users in their building only and cannot change their role or building.",
         properties: {
           name: { type: "string", minLength: 1, maxLength: 100 },
           email: { type: "string", format: "email", maxLength: 255 },
@@ -743,6 +800,21 @@ export const openApiSpec: JsonObject = {
           name: { type: "string", minLength: 1, maxLength: 100 },
           address: { type: "string", maxLength: 255, nullable: true },
           timezone: { type: "string", minLength: 1, maxLength: 50, default: "Asia/Jakarta" },
+        },
+      },
+      UpdateBuildingInput: {
+        type: "object",
+        minProperties: 1,
+        properties: {
+          code: {
+            type: "string",
+            minLength: 1,
+            maxLength: 32,
+            pattern: "^[A-Za-z0-9._-]+$",
+          },
+          name: { type: "string", minLength: 1, maxLength: 100 },
+          address: { type: "string", maxLength: 255, nullable: true },
+          timezone: { type: "string", minLength: 1, maxLength: 50 },
         },
       },
       Building: {
