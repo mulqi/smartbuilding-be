@@ -33,6 +33,14 @@ export const changePasswordBodySchema = z
     message: "Passwords do not match",
   });
 
+export const verifyPasswordBodySchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1)
+    .max(72)
+    .refine((password) => Buffer.byteLength(password, "utf8") <= 72),
+});
+
 export const setRecoveryPinBodySchema = z.object({
   currentPassword: z.string().min(1).max(72),
   recoveryPin: z.string().regex(/^\d{6}$/),

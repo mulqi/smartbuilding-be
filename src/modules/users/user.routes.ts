@@ -7,6 +7,7 @@ import {
   patchOwnPassword,
   patchOwnProfile,
   postOwnRecoveryPin,
+  postVerifyOwnPassword,
   patchUser,
   postUser,
   removeUser,
@@ -17,6 +18,7 @@ import {
   setRecoveryPinBodySchema,
   updateProfileBodySchema,
   updateUserBodySchema,
+  verifyPasswordBodySchema,
   userIdParamsSchema,
 } from "./user.schema";
 
@@ -28,6 +30,11 @@ userRoutes.patch(
   "/me/password",
   validateRequest({ body: changePasswordBodySchema }),
   patchOwnPassword,
+);
+userRoutes.post(
+  "/me/verify-password",
+  validateRequest({ body: verifyPasswordBodySchema }),
+  postVerifyOwnPassword,
 );
 userRoutes.post(
   "/me/recovery-pin",

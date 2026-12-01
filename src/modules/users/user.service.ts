@@ -106,6 +106,16 @@ export async function changeOwnPassword(
   await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
 }
 
+export async function verifyOwnPassword(userId: string, currentPassword: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { passwordHash: true },
+  });
+  if (!user) throw new AppError("User account is unavailable", 401, "UNAUTHORIZED");
+
+  return bcrypt.compare(currentPassword, user.passwordHash);
+}
+
 export async function setOwnRecoveryPin(
   userId: string,
   currentPassword: string,

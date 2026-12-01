@@ -8,6 +8,7 @@ import {
   setRecoveryPinBodySchema,
   updateProfileBodySchema,
   updateUserBodySchema,
+  verifyPasswordBodySchema,
   userIdParamsSchema,
 } from "./user.schema";
 import {
@@ -18,6 +19,7 @@ import {
   setOwnRecoveryPin,
   updateOwnProfile,
   updateUser,
+  verifyOwnPassword,
 } from "./user.service";
 
 export async function getUsers(request: Request, response: Response): Promise<void> {
@@ -45,6 +47,14 @@ export async function patchOwnPassword(request: Request, response: Response): Pr
     input.confirmPassword,
   );
   sendSuccess(response, { passwordUpdated: true });
+}
+
+export async function postVerifyOwnPassword(request: Request, response: Response): Promise<void> {
+  const user = getAuthenticatedUser(request);
+  const input = getValidated<ReturnType<typeof verifyPasswordBodySchema.parse>>(response, "body");
+  sendSuccess(response, {
+    valid: await verifyOwnPassword(user.id, input.currentPassword),
+  });
 }
 
 export async function postOwnRecoveryPin(request: Request, response: Response): Promise<void> {

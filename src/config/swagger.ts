@@ -211,6 +211,20 @@ export const openApiSpec: JsonObject = {
         jsonRequestBody("Current password, new password, and confirmation", "ChangePasswordInput"),
       ),
     },
+    "/users/me/verify-password": {
+      post: operation(
+        "Users",
+        "Verify the authenticated user's current password without treating a mismatch as an API error",
+        {
+          "200": successResponse("Password verification result", schemaRef("PasswordVerificationResult")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Current password to verify", "VerifyPasswordInput"),
+      ),
+    },
     "/users/me/recovery-pin": {
       post: operation(
         "Users",
@@ -785,6 +799,11 @@ export const openApiSpec: JsonObject = {
         required: ["passwordUpdated"],
         properties: { passwordUpdated: { type: "boolean", enum: [true] } },
       },
+      PasswordVerificationResult: {
+        type: "object",
+        required: ["valid"],
+        properties: { valid: { type: "boolean" } },
+      },
       PasswordResetResult: {
         type: "object",
         required: ["passwordReset"],
@@ -818,6 +837,13 @@ export const openApiSpec: JsonObject = {
           currentPassword: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
           newPassword: schemaRef("StrongPassword"),
           confirmPassword: { type: "string", minLength: 8, maxLength: 72, writeOnly: true },
+        },
+      },
+      VerifyPasswordInput: {
+        type: "object",
+        required: ["currentPassword"],
+        properties: {
+          currentPassword: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
         },
       },
       ResetPasswordInput: {
