@@ -28,7 +28,8 @@ enum TriggerSource {
 }
 
 enum Role {
-  ADMIN
+  SUPER_ADMIN
+  BUILDING_ADMIN
   OPERATOR
 }
 
