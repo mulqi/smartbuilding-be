@@ -26,7 +26,7 @@ yarn install
 cp .env.example .env
 ```
 
-Set `DATABASE_URL` to your PostgreSQL database. Configure `MQTT_BROKER_URL` and, if required by your broker, `MQTT_USERNAME` and `MQTT_PASSWORD`. Set `JWT_SECRET` to a random value of at least 32 characters. Set unique, strong values for `SEED_ADMIN_PASSWORD`, `SEED_BUILDING_ADMIN_PASSWORD`, and `SEED_OPERATOR_PASSWORD` in `.env`. Do not commit `.env` or reuse example passwords. Adjust `PORT` and `CORS_ORIGIN` if your local setup requires different values.
+Set `DATABASE_URL` to your PostgreSQL database. Configure `MQTT_BROKER_URL` and, if required by your broker, `MQTT_USERNAME` and `MQTT_PASSWORD`. Set `JWT_SECRET` to a random value of at least 32 characters. Do not commit `.env`. Adjust `PORT` and `CORS_ORIGIN` if your local setup requires different values.
 
 Apply the Prisma migrations, seed the sample building and user accounts, and start the development server:
 
@@ -36,7 +36,7 @@ yarn prisma db seed
 yarn dev
 ```
 
-The seed creates a `GARDA-HQ` building and three accounts: `admin` is a `SUPER_ADMIN` with no building assignment, `admin_hq` is a `BUILDING_ADMIN`, and `operator_hq` is an `OPERATOR`. Their passwords come from the corresponding variables configured in `.env`. The three sample controller nodes are seeded online.
+The seed creates a `GARDA-HQ` building and three accounts: `admin` is a `SUPER_ADMIN` with no building assignment, `admin_hq` is a `BUILDING_ADMIN`, and `operator_hq` is an `OPERATOR`. All three accounts use the password `GardaVolt123!`. These credentials are for development only; change them before using seeded accounts in any shared or production environment. The three sample controller nodes are seeded online.
 
 The API is available under `/api/v1`. Except for `GET /api/v1/health`, `POST /api/v1/auth/login`, and `POST /api/v1/auth/reset-password`, routes require a JWT bearer token. Login uses a username. Users can set a six-digit Recovery PIN after confirming their current password, then reset their password with that PIN. Self-service password changes require the current password and matching new-password confirmation. Administrators can set a user's password through user management.
 
