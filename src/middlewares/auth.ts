@@ -59,6 +59,21 @@ export function getAuthenticatedUser(request: Request): AuthenticatedUser {
   return request.user;
 }
 
+export function getBuildingScope(user: AuthenticatedUser): { buildingId?: string } {
+  if (user.role === Role.SUPER_ADMIN) return {};
+  if (!user.buildingId) {
+    throw new AppError("User is not assigned to a building", 403, "BUILDING_ASSIGNMENT_REQUIRED");
+  }
+  return { buildingId: user.buildingId };
+}
+
+export function assertBuildingAccess(user: AuthenticatedUser, buildingId: string): void {
+  const scope = getBuildingScope(user);
+  if (scope.buildingId !== undefined && scope.buildingId !== buildingId) {
+    throw new AppError("Resource not found", 404, "RESOURCE_NOT_FOUND");
+  }
+}
+
 function readBearerToken(request: Request): string | null {
   const authorization = request.get("authorization");
   if (!authorization) return null;

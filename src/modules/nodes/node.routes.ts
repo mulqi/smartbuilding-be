@@ -15,13 +15,13 @@ nodeRoutes.use(authenticate);
 nodeRoutes.get("/", validateRequest({ query: listNodesQuerySchema }), getNodes);
 nodeRoutes.post(
   "/",
-  requireRole(Role.ADMIN),
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ body: createNodeBodySchema }),
   createNode,
 );
 nodeRoutes.delete(
   "/:id",
-  requireRole(Role.ADMIN),
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ params: nodeIdParamsSchema }),
   deleteNode,
 );

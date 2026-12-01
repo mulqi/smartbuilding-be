@@ -18,13 +18,13 @@ import {
   updateUser,
 } from "./user.service";
 
-export async function getUsers(_request: Request, response: Response): Promise<void> {
-  sendSuccess(response, await listUsers());
+export async function getUsers(request: Request, response: Response): Promise<void> {
+  sendSuccess(response, await listUsers(getAuthenticatedUser(request)));
 }
 
-export async function postUser(_request: Request, response: Response): Promise<void> {
+export async function postUser(request: Request, response: Response): Promise<void> {
   const input = getValidated<ReturnType<typeof createUserBodySchema.parse>>(response, "body");
-  sendSuccess(response, await createUser(input), 201);
+  sendSuccess(response, await createUser(input, getAuthenticatedUser(request)), 201);
 }
 
 export async function patchOwnProfile(request: Request, response: Response): Promise<void> {
@@ -40,15 +40,15 @@ export async function patchOwnPassword(request: Request, response: Response): Pr
   sendSuccess(response, { passwordUpdated: true });
 }
 
-export async function patchUser(_request: Request, response: Response): Promise<void> {
+export async function patchUser(request: Request, response: Response): Promise<void> {
   const params = getValidated<ReturnType<typeof userIdParamsSchema.parse>>(response, "params");
   const input = getValidated<ReturnType<typeof updateUserBodySchema.parse>>(response, "body");
-  sendSuccess(response, await updateUser(params.id, input));
+  sendSuccess(response, await updateUser(params.id, input, getAuthenticatedUser(request)));
 }
 
 export async function removeUser(request: Request, response: Response): Promise<void> {
   const actor = getAuthenticatedUser(request);
   const params = getValidated<ReturnType<typeof userIdParamsSchema.parse>>(response, "params");
-  await deleteUser(params.id, actor.id);
+  await deleteUser(params.id, actor);
   sendSuccess(response, { id: params.id });
 }

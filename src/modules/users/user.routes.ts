@@ -28,12 +28,22 @@ userRoutes.patch(
   patchOwnPassword,
 );
 
-userRoutes.use(requireRole(Role.ADMIN));
-userRoutes.get("/", getUsers);
-userRoutes.post("/", validateRequest({ body: createUserBodySchema }), postUser);
+userRoutes.get("/", requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN), getUsers);
+userRoutes.post(
+  "/",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
+  validateRequest({ body: createUserBodySchema }),
+  postUser,
+);
 userRoutes.patch(
   "/:id",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ params: userIdParamsSchema, body: updateUserBodySchema }),
   patchUser,
 );
-userRoutes.delete("/:id", validateRequest({ params: userIdParamsSchema }), removeUser);
+userRoutes.delete(
+  "/:id",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
+  validateRequest({ params: userIdParamsSchema }),
+  removeUser,
+);

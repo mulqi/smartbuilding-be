@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { getAuthenticatedUser } from "../../middlewares/auth";
 import { sendSuccess } from "../../utils/apiResponse";
 import { getValidated } from "../../middlewares/validate";
 import {
@@ -14,24 +15,24 @@ import {
   updateSchedule,
 } from "./schedule.service";
 
-export async function getSchedules(_request: Request, response: Response): Promise<void> {
+export async function getSchedules(request: Request, response: Response): Promise<void> {
   const query = getValidated<ReturnType<typeof listSchedulesQuerySchema.parse>>(response, "query");
-  sendSuccess(response, await listSchedules(query.buildingId));
+  sendSuccess(response, await listSchedules(query.buildingId, getAuthenticatedUser(request)));
 }
 
-export async function postSchedule(_request: Request, response: Response): Promise<void> {
+export async function postSchedule(request: Request, response: Response): Promise<void> {
   const input = getValidated<ReturnType<typeof createScheduleBodySchema.parse>>(response, "body");
-  sendSuccess(response, await createSchedule(input), 201);
+  sendSuccess(response, await createSchedule(input, getAuthenticatedUser(request)), 201);
 }
 
-export async function patchSchedule(_request: Request, response: Response): Promise<void> {
+export async function patchSchedule(request: Request, response: Response): Promise<void> {
   const params = getValidated<ReturnType<typeof scheduleIdParamsSchema.parse>>(response, "params");
   const input = getValidated<ReturnType<typeof updateScheduleBodySchema.parse>>(response, "body");
-  sendSuccess(response, await updateSchedule(params.id, input));
+  sendSuccess(response, await updateSchedule(params.id, input, getAuthenticatedUser(request)));
 }
 
-export async function removeSchedule(_request: Request, response: Response): Promise<void> {
+export async function removeSchedule(request: Request, response: Response): Promise<void> {
   const params = getValidated<ReturnType<typeof scheduleIdParamsSchema.parse>>(response, "params");
-  await deleteSchedule(params.id);
+  await deleteSchedule(params.id, getAuthenticatedUser(request));
   sendSuccess(response, { id: params.id });
 }

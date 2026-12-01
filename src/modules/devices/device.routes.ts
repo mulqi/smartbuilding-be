@@ -24,7 +24,7 @@ deviceRoutes.use(authenticate);
 deviceRoutes.get("/", validateRequest({ query: listDevicesQuerySchema }), getDevices);
 deviceRoutes.post(
   "/",
-  requireRole(Role.ADMIN),
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ body: createDeviceBodySchema }),
   postDevice,
 );
@@ -36,12 +36,13 @@ deviceRoutes.patch(
 );
 deviceRoutes.patch(
   "/:id",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ params: deviceIdParamsSchema, body: updateDeviceBodySchema }),
   patchDevice,
 );
 deviceRoutes.delete(
   "/:id",
-  requireRole(Role.ADMIN),
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ params: deviceIdParamsSchema }),
   removeDevice,
 );

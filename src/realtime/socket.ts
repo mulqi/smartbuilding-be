@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
-import type { DeviceState, TriggerSource } from "@prisma/client";
+import { Role, type DeviceState, type TriggerSource } from "@prisma/client";
 import { env } from "../config/env";
 import {
   getActivePrincipal,
@@ -40,6 +40,7 @@ export interface TelemetryUpdatedEvent {
 export interface ScheduleTriggeredEvent {
   scheduleId: string;
   deviceId: string;
+  buildingId: string;
   deviceName: string;
   actionState: DeviceState;
   executedAt: Date;
@@ -64,6 +65,10 @@ type SocketServer = Server<
   Record<string, never>,
   SocketData
 >;
+
+const superAdminRoom = "role:SUPER_ADMIN";
+const buildingRoom = (buildingId: string): string => `building:${buildingId}`;
+const userRoom = (userId: string): string => `user:${userId}`;
 
 let socketServer: SocketServer | null = null;
 
@@ -97,6 +102,19 @@ export function initializeSocket(server: HttpServer): SocketServer {
       next(new Error("Authentication service unavailable"));
     }
   });
+  socketServer.on("connection", (socket) => {
+    const user = socket.data.user;
+    if (!user) {
+      socket.disconnect(true);
+      return;
+    }
+    void socket.join(userRoom(user.id));
+    if (user.role === Role.SUPER_ADMIN) {
+      void socket.join(superAdminRoom);
+    } else if (user.buildingId) {
+      void socket.join(buildingRoom(user.buildingId));
+    }
+  });
   return socketServer;
 }
 
@@ -105,20 +123,36 @@ function getSocketServer(): SocketServer {
   return socketServer;
 }
 
+export function disconnectUserSockets(userId: string): void {
+  socketServer?.in(userRoom(userId)).disconnectSockets(true);
+}
+
 export function emitDeviceUpdated(payload: DeviceUpdatedEvent): void {
-  getSocketServer().emit("device:updated", payload);
+  getSocketServer()
+    .to(superAdminRoom)
+    .to(buildingRoom(payload.buildingId))
+    .emit("device:updated", payload);
 }
 
 export function emitNodeStatus(payload: NodeStatusEvent): void {
-  getSocketServer().emit("node:status", payload);
+  getSocketServer()
+    .to(superAdminRoom)
+    .to(buildingRoom(payload.buildingId))
+    .emit("node:status", payload);
 }
 
 export function emitTelemetryUpdated(payload: TelemetryUpdatedEvent): void {
-  getSocketServer().emit("telemetry:updated", payload);
+  getSocketServer()
+    .to(superAdminRoom)
+    .to(buildingRoom(payload.buildingId))
+    .emit("telemetry:updated", payload);
 }
 
 export function emitScheduleTriggered(payload: ScheduleTriggeredEvent): void {
-  getSocketServer().emit("schedule:triggered", payload);
+  getSocketServer()
+    .to(superAdminRoom)
+    .to(buildingRoom(payload.buildingId))
+    .emit("schedule:triggered", payload);
 }
 
 function getHandshakeToken(authToken: unknown, authorization: string | string[] | undefined): string | null {

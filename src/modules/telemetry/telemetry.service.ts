@@ -1,7 +1,14 @@
 import { prisma } from "../../config/prisma";
+import { assertBuildingAccess } from "../../middlewares/auth";
 import { emitTelemetryUpdated } from "../../realtime/socket";
+import type { AuthenticatedUser } from "../auth/auth.service";
 
-export async function getTelemetrySummary(buildingId: string, hours: number) {
+export async function getTelemetrySummary(
+  buildingId: string,
+  hours: number,
+  user: AuthenticatedUser,
+) {
+  assertBuildingAccess(user, buildingId);
   const since = new Date(Date.now() - hours * 60 * 60 * 1000);
   const buckets = await prisma.hourlyEnergyLog.groupBy({
     by: ["recordedHour"],
@@ -25,7 +32,12 @@ export async function getTelemetrySummary(buildingId: string, hours: number) {
   });
 }
 
-export async function getActivityLogs(buildingId: string, limit: number) {
+export async function getActivityLogs(
+  buildingId: string,
+  limit: number,
+  user: AuthenticatedUser,
+) {
+  assertBuildingAccess(user, buildingId);
   return prisma.activityLog.findMany({
     where: { device: { buildingId } },
     orderBy: { createdAt: "desc" },

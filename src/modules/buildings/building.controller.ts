@@ -2,10 +2,21 @@ import type { Request, Response } from "express";
 import { prisma } from "../../config/prisma";
 import { mqttIsConnected } from "../../config/mqtt";
 import { AppError } from "../../middlewares/errorHandler";
+import { getAuthenticatedUser } from "../../middlewares/auth";
 import { getValidated } from "../../middlewares/validate";
 import { sendSuccess } from "../../utils/apiResponse";
-import { createBuildingBodySchema } from "./building.schema";
-import { createBuilding, getBuildingOverview, listBuildings } from "./building.service";
+import {
+  buildingIdPathParamsSchema,
+  createBuildingBodySchema,
+  updateBuildingBodySchema,
+} from "./building.schema";
+import {
+  createBuilding,
+  deleteBuilding,
+  getBuildingOverview,
+  listBuildings,
+  updateBuilding,
+} from "./building.service";
 
 export async function health(_request: Request, response: Response): Promise<void> {
   const database = await Promise.allSettled([prisma.$queryRaw`SELECT 1`]);
@@ -22,8 +33,8 @@ export async function health(_request: Request, response: Response): Promise<voi
   });
 }
 
-export async function getBuildings(_request: Request, response: Response): Promise<void> {
-  sendSuccess(response, await listBuildings());
+export async function getBuildings(request: Request, response: Response): Promise<void> {
+  sendSuccess(response, await listBuildings(getAuthenticatedUser(request)));
 }
 
 export async function postBuilding(_request: Request, response: Response): Promise<void> {
@@ -31,9 +42,27 @@ export async function postBuilding(_request: Request, response: Response): Promi
   sendSuccess(response, await createBuilding(input), 201);
 }
 
-export async function getOverview(_request: Request, response: Response): Promise<void> {
+export async function patchBuilding(_request: Request, response: Response): Promise<void> {
+  const { id } = getValidated<ReturnType<typeof buildingIdPathParamsSchema.parse>>(
+    response,
+    "params",
+  );
+  const input = getValidated<ReturnType<typeof updateBuildingBodySchema.parse>>(response, "body");
+  sendSuccess(response, await updateBuilding(id, input));
+}
+
+export async function removeBuilding(_request: Request, response: Response): Promise<void> {
+  const { id } = getValidated<ReturnType<typeof buildingIdPathParamsSchema.parse>>(
+    response,
+    "params",
+  );
+  await deleteBuilding(id);
+  sendSuccess(response, { id });
+}
+
+export async function getOverview(request: Request, response: Response): Promise<void> {
   const { buildingId } = getValidated<{ buildingId: string }>(response, "params");
-  const building = await getBuildingOverview(buildingId);
+  const building = await getBuildingOverview(buildingId, getAuthenticatedUser(request));
   if (!building) throw new AppError("Building not found", 404, "BUILDING_NOT_FOUND");
   sendSuccess(response, building);
 }

@@ -36,7 +36,7 @@ export const createUserBodySchema = z.object({
   name: z.string().trim().min(1).max(100),
   email: emailSchema,
   password: strongPasswordSchema,
-  role: z.enum(["ADMIN", "OPERATOR"]).default("OPERATOR"),
+  role: z.enum(["SUPER_ADMIN", "BUILDING_ADMIN", "OPERATOR"]).default("OPERATOR"),
   buildingId: z.string().min(1).nullable().optional(),
 });
 
@@ -44,7 +44,7 @@ export const updateUserBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     email: emailSchema.optional(),
-    role: z.enum(["ADMIN", "OPERATOR"]).optional(),
+    role: z.enum(["SUPER_ADMIN", "BUILDING_ADMIN", "OPERATOR"]).optional(),
     isActive: z.boolean().optional(),
     buildingId: z.string().min(1).nullable().optional(),
   })

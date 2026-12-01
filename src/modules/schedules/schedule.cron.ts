@@ -68,6 +68,7 @@ async function evaluateSchedules(): Promise<void> {
       emitScheduleTriggered({
         scheduleId: schedule.id,
         deviceId: schedule.deviceId,
+        buildingId: schedule.device.buildingId,
         deviceName: schedule.device.name,
         actionState: schedule.actionState,
         executedAt: now,

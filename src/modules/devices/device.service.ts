@@ -1,8 +1,10 @@
 import { DeviceState, TriggerSource } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { publishCommand } from "../../config/mqtt";
+import { assertBuildingAccess, getBuildingScope } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import { emitDeviceUpdated } from "../../realtime/socket";
+import type { AuthenticatedUser } from "../auth/auth.service";
 
 type DeviceStateSource = "DASHBOARD" | "SCHEDULE" | "PHYSICAL_SWITCH" | "COMMAND_ACK";
 
@@ -10,12 +12,13 @@ export async function listDevices(filters: {
   buildingId?: string | undefined;
   floorNumber?: number | undefined;
   category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
-}) {
+}, user: AuthenticatedUser) {
   return prisma.device.findMany({
     where: {
       ...(filters.buildingId ? { buildingId: filters.buildingId } : {}),
       ...(filters.floorNumber === undefined ? {} : { floorNumber: filters.floorNumber }),
       ...(filters.category ? { category: filters.category } : {}),
+      ...getBuildingScope(user),
     },
     orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
     include: {
@@ -33,8 +36,11 @@ export async function createDevice(input: {
   floorNumber: number;
   category: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER";
   ratedWatt: number;
-}) {
-  const node = await prisma.controllerNode.findUnique({ where: { id: input.nodeId } });
+}, user: AuthenticatedUser) {
+  assertBuildingAccess(user, input.buildingId);
+  const node = await prisma.controllerNode.findFirst({
+    where: { id: input.nodeId, buildingId: input.buildingId },
+  });
   if (!node || node.buildingId !== input.buildingId) {
     throw new AppError("Controller node was not found in the selected building", 404, "NODE_NOT_FOUND");
   }
@@ -52,7 +58,9 @@ export async function updateDevice(
     category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
     ratedWatt?: number | undefined;
   },
+  user: AuthenticatedUser,
 ) {
+  await requireDeviceAccess(id, user);
   return prisma.device.update({
     where: { id },
     data: {
@@ -64,23 +72,35 @@ export async function updateDevice(
   });
 }
 
-export async function deleteDevice(id: string) {
-  return prisma.device.delete({ where: { id } });
+export async function deleteDevice(id: string, user: AuthenticatedUser): Promise<void> {
+  const result = await prisma.device.deleteMany({
+    where: { id, ...getBuildingScope(user) },
+  });
+  if (result.count === 0) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
 }
 
 export async function toggleDevice(
   id: string,
   state: DeviceState,
   source: "DASHBOARD" | "SCHEDULE" = "DASHBOARD",
+  user?: AuthenticatedUser,
 ): Promise<void> {
-  const device = await prisma.device.findUnique({
-    where: { id },
+  const device = await prisma.device.findFirst({
+    where: { id, ...(user ? getBuildingScope(user) : {}) },
     include: { node: true, building: true },
   });
   if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
 
   await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state);
   await updateDeviceState(device.id, state, source);
+}
+
+async function requireDeviceAccess(id: string, user: AuthenticatedUser): Promise<void> {
+  const device = await prisma.device.findFirst({
+    where: { id, ...getBuildingScope(user) },
+    select: { id: true },
+  });
+  if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
 }
 
 export async function updateDeviceState(

@@ -2,8 +2,20 @@ import { Router } from "express";
 import { Role } from "@prisma/client";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
-import { buildingIdParamsSchema, createBuildingBodySchema } from "./building.schema";
-import { getBuildings, getOverview, health, postBuilding } from "./building.controller";
+import {
+  buildingIdParamsSchema,
+  buildingIdPathParamsSchema,
+  createBuildingBodySchema,
+  updateBuildingBodySchema,
+} from "./building.schema";
+import {
+  getBuildings,
+  getOverview,
+  health,
+  patchBuilding,
+  postBuilding,
+  removeBuilding,
+} from "./building.controller";
 
 export const buildingRoutes = Router();
 
@@ -12,9 +24,21 @@ buildingRoutes.use("/buildings", authenticate);
 buildingRoutes.get("/buildings", getBuildings);
 buildingRoutes.post(
   "/buildings",
-  requireRole(Role.ADMIN),
+  requireRole(Role.SUPER_ADMIN),
   validateRequest({ body: createBuildingBodySchema }),
   postBuilding,
+);
+buildingRoutes.patch(
+  "/buildings/:id",
+  requireRole(Role.SUPER_ADMIN),
+  validateRequest({ params: buildingIdPathParamsSchema, body: updateBuildingBodySchema }),
+  patchBuilding,
+);
+buildingRoutes.delete(
+  "/buildings/:id",
+  requireRole(Role.SUPER_ADMIN),
+  validateRequest({ params: buildingIdPathParamsSchema }),
+  removeBuilding,
 );
 buildingRoutes.get(
   "/buildings/:buildingId/overview",
