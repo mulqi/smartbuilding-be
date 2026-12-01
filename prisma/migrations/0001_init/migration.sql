@@ -1,3 +1,6 @@
+-- CreateSchema
+CREATE SCHEMA IF NOT EXISTS "public";
+
 -- CreateEnum
 CREATE TYPE "DeviceCategory" AS ENUM ('LIGHTING', 'HVAC', 'POWER_OUTLET', 'SECURITY', 'OTHER');
 
@@ -6,6 +9,12 @@ CREATE TYPE "DeviceState" AS ENUM ('ON', 'OFF');
 
 -- CreateEnum
 CREATE TYPE "TriggerSource" AS ENUM ('DASHBOARD', 'SCHEDULE', 'PHYSICAL_SWITCH', 'SYSTEM_FAILSAFE');
+
+-- CreateEnum
+CREATE TYPE "Role" AS ENUM ('SUPER_ADMIN', 'BUILDING_ADMIN', 'OPERATOR');
+
+-- CreateEnum
+CREATE TYPE "AuthAuditAction" AS ENUM ('LOGOUT');
 
 -- CreateTable
 CREATE TABLE "Building" (
@@ -18,6 +27,36 @@ CREATE TABLE "Building" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "Building_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "User" (
+    "id" TEXT NOT NULL,
+    "name" VARCHAR(100) NOT NULL,
+    "username" VARCHAR(32) NOT NULL,
+    "passwordHash" VARCHAR(255) NOT NULL,
+    "recoveryPinHash" VARCHAR(255),
+    "role" "Role" NOT NULL DEFAULT 'OPERATOR',
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "buildingId" TEXT,
+    "lastLoginAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "AuthAuditLog" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT,
+    "actorUsername" VARCHAR(32) NOT NULL,
+    "action" "AuthAuditAction" NOT NULL,
+    "ipAddress" VARCHAR(45),
+    "userAgent" VARCHAR(255),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AuthAuditLog_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -101,6 +140,15 @@ CREATE TABLE "HourlyEnergyLog" (
 CREATE UNIQUE INDEX "Building_code_key" ON "Building"("code");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "User_username_key" ON "User"("username");
+
+-- CreateIndex
+CREATE INDEX "User_buildingId_role_idx" ON "User"("buildingId", "role");
+
+-- CreateIndex
+CREATE INDEX "AuthAuditLog_userId_createdAt_idx" ON "AuthAuditLog"("userId", "createdAt" DESC);
+
+-- CreateIndex
 CREATE UNIQUE INDEX "ControllerNode_hardwareUid_key" ON "ControllerNode"("hardwareUid");
 
 -- CreateIndex
@@ -122,6 +170,12 @@ CREATE INDEX "ActivityLog_deviceId_createdAt_idx" ON "ActivityLog"("deviceId", "
 CREATE UNIQUE INDEX "HourlyEnergyLog_deviceId_recordedHour_key" ON "HourlyEnergyLog"("deviceId", "recordedHour");
 
 -- AddForeignKey
+ALTER TABLE "User" ADD CONSTRAINT "User_buildingId_fkey" FOREIGN KEY ("buildingId") REFERENCES "Building"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "AuthAuditLog" ADD CONSTRAINT "AuthAuditLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "ControllerNode" ADD CONSTRAINT "ControllerNode_buildingId_fkey" FOREIGN KEY ("buildingId") REFERENCES "Building"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -138,3 +192,8 @@ ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_deviceId_fkey" FOREIGN KEY
 
 -- AddForeignKey
 ALTER TABLE "HourlyEnergyLog" ADD CONSTRAINT "HourlyEnergyLog_deviceId_fkey" FOREIGN KEY ("deviceId") REFERENCES "Device"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "User"
+ADD CONSTRAINT "User_username_format_check"
+CHECK ("username" ~ '^[a-z0-9_]{1,32}$');
+
