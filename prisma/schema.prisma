@@ -52,16 +52,17 @@ model Building {
 }
 
 model User {
-  id           String          @id @default(cuid())
-  name         String          @db.VarChar(100)
-  email        String          @unique @db.VarChar(255)
-  passwordHash String          @db.VarChar(255)
-  role         Role            @default(OPERATOR)
-  isActive     Boolean         @default(true)
-  buildingId   String?
-  lastLoginAt  DateTime?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  id              String          @id @default(cuid())
+  name            String          @db.VarChar(100)
+  username        String          @unique @db.VarChar(32)
+  passwordHash    String          @db.VarChar(255)
+  recoveryPinHash String?         @db.VarChar(255)
+  role            Role            @default(OPERATOR)
+  isActive        Boolean         @default(true)
+  buildingId      String?
+  lastLoginAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   building     Building?       @relation(fields: [buildingId], references: [id], onDelete: SetNull)
   auditLogs    AuthAuditLog[]
@@ -70,13 +71,13 @@ model User {
 }
 
 model AuthAuditLog {
-  id         String          @id @default(cuid())
-  userId     String?
-  actorEmail String          @db.VarChar(255)
-  action     AuthAuditAction
-  ipAddress  String?         @db.VarChar(45)
-  userAgent  String?         @db.VarChar(255)
-  createdAt  DateTime        @default(now())
+  id            String          @id @default(cuid())
+  userId        String?
+  actorUsername String          @db.VarChar(32)
+  action        AuthAuditAction
+  ipAddress     String?         @db.VarChar(45)
+  userAgent     String?         @db.VarChar(255)
+  createdAt     DateTime        @default(now())
 
   user       User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
 

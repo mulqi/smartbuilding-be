@@ -139,11 +139,13 @@ async function seed(): Promise<void> {
 				hardwareUid: floor.node.hardwareUid,
 				name: floor.node.name,
 				floorNumber: floor.floorNumber,
+				isOnline: true,
 			},
 			update: {
 				buildingId: building.id,
 				name: floor.node.name,
 				floorNumber: floor.floorNumber,
+				isOnline: true,
 			},
 		});
 
@@ -175,21 +177,21 @@ async function seed(): Promise<void> {
 	await Promise.all([
 		seedUser({
 			name: "GardaVolt Administrator",
-			email: "admin@gardavolt.id",
+			username: "admin",
 			password: adminPassword,
 			role: Role.SUPER_ADMIN,
 			buildingId: null,
 		}),
 		seedUser({
 			name: "GardaVolt Building Administrator",
-			email: "building-admin@gardavolt.id",
+			username: "admin_hq",
 			password: buildingAdminPassword,
 			role: Role.BUILDING_ADMIN,
 			buildingId: building.id,
 		}),
 		seedUser({
 			name: "GardaVolt Operator",
-			email: "operator@gardavolt.id",
+			username: "operator_hq",
 			password: operatorPassword,
 			role: Role.OPERATOR,
 			buildingId: building.id,
@@ -211,23 +213,24 @@ function getSeedPassword(name: string): string {
 
 async function seedUser(input: {
 	name: string;
-	email: string;
+	username: string;
 	password: string;
 	role: Role;
 	buildingId: string | null;
 }): Promise<void> {
 	const passwordHash = await bcrypt.hash(input.password, 12);
 	await prisma.user.upsert({
-		where: { email: input.email },
+		where: { username: input.username },
 		create: {
 			name: input.name,
-			email: input.email,
+			username: input.username,
 			passwordHash,
 			role: input.role,
 			buildingId: input.buildingId,
 		},
 		update: {
 			name: input.name,
+			username: input.username,
 			passwordHash,
 			role: input.role,
 			isActive: true,
