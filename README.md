@@ -36,9 +36,13 @@ yarn prisma db seed
 yarn dev
 ```
 
-The seed creates a `GARDA-HQ` building and three accounts. `admin@gardavolt.id` is a `SUPER_ADMIN` with no building assignment, `building-admin@gardavolt.id` is a `BUILDING_ADMIN`, and `operator@gardavolt.id` is an `OPERATOR`. Their passwords come from the corresponding variables configured in `.env`.
+The seed creates a `GARDA-HQ` building and three accounts: `admin` is a `SUPER_ADMIN` with no building assignment, `admin_hq` is a `BUILDING_ADMIN`, and `operator_hq` is an `OPERATOR`. Their passwords come from the corresponding variables configured in `.env`. The three sample controller nodes are seeded online.
 
-The API is available under `/api/v1`. Except for `GET /api/v1/health` and `POST /api/v1/auth/login`, routes require a JWT bearer token. `SUPER_ADMIN` can manage all buildings and users. `BUILDING_ADMIN` is restricted to their assigned building, can provision its nodes and devices, and can manage its operator accounts. `OPERATOR` can read assigned-building resources, toggle devices, and manage schedules. Login is limited to 10 requests per 15 minutes per IP, the API to 300 requests per 15 minutes, and device commands to 60 requests per minute.
+The API is available under `/api/v1`. Except for `GET /api/v1/health`, `POST /api/v1/auth/login`, and `POST /api/v1/auth/reset-password`, routes require a JWT bearer token. Login uses a username. Users can set a six-digit Recovery PIN after confirming their current password, then reset their password with that PIN. Self-service password changes require the current password and matching new-password confirmation. Administrators can set a user's password through user management.
+
+`SUPER_ADMIN` can manage all buildings and users. `BUILDING_ADMIN` is restricted to their assigned building, can provision its nodes and devices, and can manage its operator accounts. `OPERATOR` can read assigned-building resources, toggle devices, and manage schedules. Login allows 3 failed attempts per 2 minutes per IP, the API allows 300 requests per 15 minutes, and device commands allow 60 requests per minute.
+
+Device toggles persist the requested state before attempting MQTT publication. A zero-watt device or offline controller does not block the state update; the response reports whether the command was published.
 
 Socket.IO events are delivered only to users assigned to the event's building, while `SUPER_ADMIN` users receive events from all buildings. Admin role or building changes disconnect that user's active sockets so updated access takes effect immediately.
 

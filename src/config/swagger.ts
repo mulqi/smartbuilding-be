@@ -146,11 +146,25 @@ export const openApiSpec: JsonObject = {
         {
           "200": successResponse("Access token and user profile", schemaRef("LoginResult")),
           "400": errorResponse("Request validation failed"),
-          "401": errorResponse("Invalid email or password"),
+          "401": errorResponse("Invalid username or password"),
           ...genericFailureResponses,
         },
         [],
-        jsonRequestBody("User email and password", "LoginInput"),
+        jsonRequestBody("Username and password", "LoginInput"),
+        false,
+      ),
+    },
+    "/auth/reset-password": {
+      post: operation(
+        "Authentication",
+        "Reset a password using the account's Recovery PIN",
+        {
+          "200": successResponse("Password reset", schemaRef("PasswordResetResult")),
+          "400": errorResponse("Request validation failed or Recovery PIN is invalid"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Username, Recovery PIN, and matching new passwords", "ResetPasswordInput"),
         false,
       ),
     },
@@ -171,12 +185,12 @@ export const openApiSpec: JsonObject = {
     "/users/me": {
       patch: operation(
         "Users",
-        "Update the authenticated user's name or email",
+        "Update the authenticated user's name or username",
         {
           "200": successResponse("Updated user profile", schemaRef("UserProfile")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "409": errorResponse("Email address is already in use"),
+          "409": errorResponse("Username is already in use"),
           ...genericFailureResponses,
         },
         [],
@@ -189,12 +203,26 @@ export const openApiSpec: JsonObject = {
         "Change the authenticated user's password",
         {
           "200": successResponse("Password updated", schemaRef("PasswordUpdatedResult")),
-          "400": errorResponse("Current password or new password is invalid"),
+          "400": errorResponse("Current password is incorrect or password confirmation does not match"),
           "401": errorResponse("Authentication required"),
           ...genericFailureResponses,
         },
         [],
-        jsonRequestBody("Current password and new password", "ChangePasswordInput"),
+        jsonRequestBody("Current password, new password, and confirmation", "ChangePasswordInput"),
+      ),
+    },
+    "/users/me/recovery-pin": {
+      post: operation(
+        "Users",
+        "Set or update the authenticated user's six-digit Recovery PIN",
+        {
+          "200": successResponse("Recovery PIN updated", schemaRef("RecoveryPinUpdatedResult")),
+          "400": errorResponse("Current password is incorrect or Recovery PIN is invalid"),
+          "401": errorResponse("Authentication required"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Current password and new six-digit Recovery PIN", "SetRecoveryPinInput"),
       ),
     },
     "/users": {
@@ -216,7 +244,7 @@ export const openApiSpec: JsonObject = {
           "401": errorResponse("Authentication required"),
           "403": errorResponse("Role is not permitted for this administrator"),
           "404": errorResponse("Building not found"),
-          "409": errorResponse("Email address is already in use"),
+          "409": errorResponse("Username is already in use"),
           ...genericFailureResponses,
         },
         [],
@@ -233,7 +261,7 @@ export const openApiSpec: JsonObject = {
           "401": errorResponse("Authentication required"),
           "403": errorResponse("User is outside the administrator's permitted scope"),
           "404": errorResponse("User or building not found"),
-          "409": errorResponse("Email address is already in use"),
+          "409": errorResponse("Username is already in use"),
           ...genericFailureResponses,
         },
         [pathParameter("id", "User record ID")],
@@ -468,21 +496,54 @@ export const openApiSpec: JsonObject = {
       ),
     },
     "/devices/{id}/toggle": {
-      patch: operation(
+      post: operation(
         "Devices",
-        "Set a device state and publish its MQTT command",
+        "Persist device state, then publish an MQTT command",
         {
-          "200": successResponse("Device state command accepted", schemaRef("ToggleResult")),
+          "200": successResponse("Device state command result", schemaRef("ToggleResult")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
           "403": errorResponse("User is not assigned to the device's building"),
           "404": errorResponse("Device not found"),
-          "502": errorResponse("MQTT command could not be published"),
-          "503": errorResponse("MQTT broker is unavailable"),
           ...genericFailureResponses,
         },
         [pathParameter("id", "Device record ID")],
         jsonRequestBody("Desired relay state", "ToggleDeviceInput", { state: "ON" }),
+      ),
+      patch: operation(
+        "Devices",
+        "Persist device state, then publish an MQTT command",
+        {
+          "200": successResponse("Device state command result", schemaRef("ToggleResult")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("User is not assigned to the device's building"),
+          "404": errorResponse("Device not found"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Device record ID")],
+        jsonRequestBody("Desired relay state", "ToggleDeviceInput", { state: "ON" }),
+      ),
+    },
+    "/devices/bulk-toggle": {
+      post: operation(
+        "Devices",
+        "Persist state for multiple devices and report MQTT publication per device",
+        {
+          "200": successResponse("Bulk device state command results", {
+            type: "array",
+            items: schemaRef("ToggleResult"),
+          }),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "404": errorResponse("One or more devices were not found"),
+          ...genericFailureResponses,
+        },
+        [],
+        jsonRequestBody("Device IDs and desired state", "BulkToggleDevicesInput", {
+          deviceIds: ["cldevice123", "cldevice456"],
+          state: "ON",
+        }),
       ),
     },
     "/schedules": {
@@ -675,7 +736,7 @@ export const openApiSpec: JsonObject = {
         required: [
           "id",
           "name",
-          "email",
+          "username",
           "role",
           "isActive",
           "buildingId",
@@ -687,7 +748,7 @@ export const openApiSpec: JsonObject = {
         properties: {
           id: { type: "string" },
           name: { type: "string", maxLength: 100 },
-          email: { type: "string", format: "email", maxLength: 255 },
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
           role: schemaRef("UserRole"),
           isActive: { type: "boolean" },
           buildingId: { type: "string", nullable: true },
@@ -724,11 +785,21 @@ export const openApiSpec: JsonObject = {
         required: ["passwordUpdated"],
         properties: { passwordUpdated: { type: "boolean", enum: [true] } },
       },
+      PasswordResetResult: {
+        type: "object",
+        required: ["passwordReset"],
+        properties: { passwordReset: { type: "boolean", enum: [true] } },
+      },
+      RecoveryPinUpdatedResult: {
+        type: "object",
+        required: ["recoveryPinUpdated"],
+        properties: { recoveryPinUpdated: { type: "boolean", enum: [true] } },
+      },
       LoginInput: {
         type: "object",
-        required: ["email", "password"],
+        required: ["username", "password"],
         properties: {
-          email: { type: "string", format: "email", maxLength: 255 },
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
           password: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
         },
       },
@@ -742,10 +813,29 @@ export const openApiSpec: JsonObject = {
       },
       ChangePasswordInput: {
         type: "object",
-        required: ["currentPassword", "newPassword"],
+        required: ["currentPassword", "newPassword", "confirmPassword"],
         properties: {
           currentPassword: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
           newPassword: schemaRef("StrongPassword"),
+          confirmPassword: { type: "string", minLength: 8, maxLength: 72, writeOnly: true },
+        },
+      },
+      ResetPasswordInput: {
+        type: "object",
+        required: ["username", "recoveryPin", "newPassword", "confirmPassword"],
+        properties: {
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
+          recoveryPin: { type: "string", pattern: "^\\d{6}$", writeOnly: true },
+          newPassword: schemaRef("StrongPassword"),
+          confirmPassword: { type: "string", minLength: 8, maxLength: 72, writeOnly: true },
+        },
+      },
+      SetRecoveryPinInput: {
+        type: "object",
+        required: ["currentPassword", "recoveryPin"],
+        properties: {
+          currentPassword: { type: "string", minLength: 1, maxLength: 72, writeOnly: true },
+          recoveryPin: { type: "string", pattern: "^\\d{6}$", writeOnly: true },
         },
       },
       UpdateOwnProfileInput: {
@@ -753,15 +843,15 @@ export const openApiSpec: JsonObject = {
         minProperties: 1,
         properties: {
           name: { type: "string", minLength: 1, maxLength: 100 },
-          email: { type: "string", format: "email", maxLength: 255 },
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
         },
       },
       CreateUserInput: {
         type: "object",
-        required: ["name", "email", "password"],
+        required: ["name", "username", "password"],
         properties: {
           name: { type: "string", minLength: 1, maxLength: 100 },
-          email: { type: "string", format: "email", maxLength: 255 },
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
           password: schemaRef("StrongPassword"),
           role: {
             allOf: [schemaRef("UserRole")],
@@ -781,7 +871,12 @@ export const openApiSpec: JsonObject = {
         description: "BUILDING_ADMIN callers may update OPERATOR users in their building only and cannot change their role or building.",
         properties: {
           name: { type: "string", minLength: 1, maxLength: 100 },
-          email: { type: "string", format: "email", maxLength: 255 },
+          username: { type: "string", minLength: 3, maxLength: 32, pattern: "^[a-z0-9_]+$" },
+          password: {
+            oneOf: [schemaRef("StrongPassword"), { type: "string", maxLength: 0 }],
+            writeOnly: true,
+            description: "Optional password reset. An empty string is ignored.",
+          },
           role: schemaRef("UserRole"),
           isActive: { type: "boolean" },
           buildingId: { type: "string", nullable: true },
@@ -1141,9 +1236,32 @@ export const openApiSpec: JsonObject = {
       },
       ToggleResult: {
         type: "object",
-        required: ["id", "state"],
+        required: ["id", "state", "commandPublished"],
         properties: {
           id: { type: "string" },
+          state: schemaRef("DeviceState"),
+          commandPublished: { type: "boolean" },
+          commandError: {
+            type: "object",
+            required: ["code", "message"],
+            properties: {
+              code: { type: "string" },
+              message: { type: "string" },
+            },
+          },
+        },
+      },
+      BulkToggleDevicesInput: {
+        type: "object",
+        required: ["deviceIds", "state"],
+        properties: {
+          deviceIds: {
+            type: "array",
+            minItems: 1,
+            maxItems: 100,
+            uniqueItems: true,
+            items: { type: "string", minLength: 1 },
+          },
           state: schemaRef("DeviceState"),
         },
       },
