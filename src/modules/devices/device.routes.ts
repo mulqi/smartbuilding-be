@@ -7,10 +7,12 @@ import {
   getDevices,
   patchDevice,
   patchDeviceToggle,
+  postBulkDeviceToggle,
   postDevice,
   removeDevice,
 } from "./device.controller";
 import {
+  bulkToggleDevicesBodySchema,
   createDeviceBodySchema,
   deviceIdParamsSchema,
   listDevicesQuerySchema,
@@ -23,12 +25,24 @@ export const deviceRoutes = Router();
 deviceRoutes.use(authenticate);
 deviceRoutes.get("/", validateRequest({ query: listDevicesQuerySchema }), getDevices);
 deviceRoutes.post(
+  "/bulk-toggle",
+  commandLimiter,
+  validateRequest({ body: bulkToggleDevicesBodySchema }),
+  postBulkDeviceToggle,
+);
+deviceRoutes.post(
   "/",
   requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
   validateRequest({ body: createDeviceBodySchema }),
   postDevice,
 );
 deviceRoutes.patch(
+  "/:id/toggle",
+  commandLimiter,
+  validateRequest({ params: deviceIdParamsSchema, body: toggleDeviceBodySchema }),
+  patchDeviceToggle,
+);
+deviceRoutes.post(
   "/:id/toggle",
   commandLimiter,
   validateRequest({ params: deviceIdParamsSchema, body: toggleDeviceBodySchema }),

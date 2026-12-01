@@ -8,6 +8,11 @@ import type { AuthenticatedUser } from "../auth/auth.service";
 
 type DeviceStateSource = "DASHBOARD" | "SCHEDULE" | "PHYSICAL_SWITCH" | "COMMAND_ACK";
 
+export interface ToggleCommandResult {
+  commandPublished: boolean;
+  commandError?: { code: string; message: string };
+}
+
 export async function listDevices(filters: {
   buildingId?: string | undefined;
   floorNumber?: number | undefined;
@@ -84,15 +89,49 @@ export async function toggleDevice(
   state: DeviceState,
   source: "DASHBOARD" | "SCHEDULE" = "DASHBOARD",
   user?: AuthenticatedUser,
-): Promise<void> {
+): Promise<ToggleCommandResult> {
   const device = await prisma.device.findFirst({
     where: { id, ...(user ? getBuildingScope(user) : {}) },
     include: { node: true, building: true },
   });
   if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
 
-  await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state);
   await updateDeviceState(device.id, state, source);
+  try {
+    await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state);
+    return { commandPublished: true };
+  } catch (error: unknown) {
+    if (error instanceof AppError && ["MQTT_UNAVAILABLE", "MQTT_PUBLISH_FAILED"].includes(error.code)) {
+      console.warn(`Device ${id} state was saved but MQTT command was not published`, error);
+      return {
+        commandPublished: false,
+        commandError: { code: error.code, message: error.message },
+      };
+    }
+    throw error;
+  }
+}
+
+export async function toggleDevices(
+  ids: string[],
+  state: DeviceState,
+  user: AuthenticatedUser,
+): Promise<Array<{ id: string; state: DeviceState } & ToggleCommandResult>> {
+  const accessibleDevices = await prisma.device.findMany({
+    where: { id: { in: ids }, ...getBuildingScope(user) },
+    select: { id: true },
+  });
+  if (accessibleDevices.length !== ids.length) {
+    throw new AppError("One or more devices were not found", 404, "DEVICE_NOT_FOUND");
+  }
+
+  return Promise.all(
+    ids.map(async (id) => ({
+      id,
+      state,
+      ...(await toggleDevice(id, state, "DASHBOARD", user)),
+    })),
+  );
 }
 
 async function requireDeviceAccess(id: string, user: AuthenticatedUser): Promise<void> {

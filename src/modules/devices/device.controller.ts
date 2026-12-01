@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from "../../middlewares/auth";
 import { sendSuccess } from "../../utils/apiResponse";
 import { getValidated } from "../../middlewares/validate";
 import {
+  bulkToggleDevicesBodySchema,
   createDeviceBodySchema,
   deviceIdParamsSchema,
   listDevicesQuerySchema,
@@ -15,6 +16,7 @@ import {
   deleteDevice,
   listDevices,
   toggleDevice,
+  toggleDevices,
   updateDevice,
 } from "./device.service";
 
@@ -37,13 +39,24 @@ export async function patchDevice(request: Request, response: Response): Promise
 export async function patchDeviceToggle(request: Request, response: Response): Promise<void> {
   const params = getValidated<ReturnType<typeof deviceIdParamsSchema.parse>>(response, "params");
   const input = getValidated<ReturnType<typeof toggleDeviceBodySchema.parse>>(response, "body");
-  await toggleDevice(
+  const command = await toggleDevice(
     params.id,
     input.state as DeviceState,
     "DASHBOARD",
     getAuthenticatedUser(request),
   );
-  sendSuccess(response, { id: params.id, state: input.state });
+  sendSuccess(response, { id: params.id, state: input.state, ...command });
+}
+
+export async function postBulkDeviceToggle(request: Request, response: Response): Promise<void> {
+  const input = getValidated<ReturnType<typeof bulkToggleDevicesBodySchema.parse>>(
+    response,
+    "body",
+  );
+  sendSuccess(
+    response,
+    await toggleDevices(input.deviceIds, input.state as DeviceState, getAuthenticatedUser(request)),
+  );
 }
 
 export async function removeDevice(request: Request, response: Response): Promise<void> {

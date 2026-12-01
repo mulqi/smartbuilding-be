@@ -32,3 +32,11 @@ export const updateDeviceBodySchema = z
   .refine((value) => Object.keys(value).length > 0, "At least one field must be provided");
 
 export const toggleDeviceBodySchema = z.object({ state: stateSchema });
+
+export const bulkToggleDevicesBodySchema = z.object({
+  deviceIds: z.array(z.string().min(1)).min(1).max(100).refine(
+    (deviceIds) => new Set(deviceIds).size === deviceIds.length,
+    "Device IDs must be unique",
+  ),
+  state: stateSchema,
+});
