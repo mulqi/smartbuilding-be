@@ -18,6 +18,7 @@ export const createDeviceBodySchema = z.object({
   name: z.string().trim().min(1).max(100),
   roomZone: z.string().trim().min(1).max(80),
   floorNumber: z.number().int().min(0).max(32767),
+  floor: z.string().trim().min(1).max(100).optional(),
   category: categorySchema,
   ratedWatt: z.number().finite().min(0),
 });
@@ -26,6 +27,7 @@ export const updateDeviceBodySchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     roomZone: z.string().trim().min(1).max(80).optional(),
+    floor: z.string().trim().min(1).max(100).optional(),
     category: categorySchema.optional(),
     ratedWatt: z.number().finite().min(0).optional(),
   })

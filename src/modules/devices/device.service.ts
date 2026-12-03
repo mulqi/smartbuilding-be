@@ -1,4 +1,4 @@
-import { DeviceState, TriggerSource } from "@prisma/client";
+import { DeviceState, TriggerSource, type Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { publishCommand } from "../../config/mqtt";
 import { assertBuildingAccess, getBuildingScope } from "../../middlewares/auth";
@@ -39,6 +39,7 @@ export async function createDevice(input: {
   name: string;
   roomZone: string;
   floorNumber: number;
+  floor?: string | undefined;
   category: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER";
   ratedWatt: number;
 }, user: AuthenticatedUser) {
@@ -52,7 +53,11 @@ export async function createDevice(input: {
   if (node.floorNumber !== input.floorNumber) {
     throw new AppError("Device floor must match its controller node", 400, "FLOOR_MISMATCH");
   }
-  return prisma.device.create({ data: input });
+  const floor = input.floor ?? `Floor ${input.floorNumber}`;
+  return prisma.$transaction(async (transaction) => {
+    await appendBuildingFloor(transaction, input.buildingId, floor);
+    return transaction.device.create({ data: { ...input, floor } });
+  });
 }
 
 export async function updateDevice(
@@ -60,20 +65,32 @@ export async function updateDevice(
   input: {
     name?: string | undefined;
     roomZone?: string | undefined;
+    floor?: string | undefined;
     category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
     ratedWatt?: number | undefined;
   },
   user: AuthenticatedUser,
 ) {
-  await requireDeviceAccess(id, user);
-  return prisma.device.update({
-    where: { id },
-    data: {
-      ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.roomZone === undefined ? {} : { roomZone: input.roomZone }),
-      ...(input.category === undefined ? {} : { category: input.category }),
-      ...(input.ratedWatt === undefined ? {} : { ratedWatt: input.ratedWatt }),
-    },
+  return prisma.$transaction(async (transaction) => {
+    const existing = await transaction.device.findFirst({
+      where: { id, ...getBuildingScope(user) },
+      select: { buildingId: true },
+    });
+    if (!existing) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+    if (input.floor !== undefined) {
+      await appendBuildingFloor(transaction, existing.buildingId, input.floor);
+    }
+
+    return transaction.device.update({
+      where: { id },
+      data: {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.roomZone === undefined ? {} : { roomZone: input.roomZone }),
+        ...(input.floor === undefined ? {} : { floor: input.floor }),
+        ...(input.category === undefined ? {} : { category: input.category }),
+        ...(input.ratedWatt === undefined ? {} : { ratedWatt: input.ratedWatt }),
+      },
+    });
   });
 }
 
@@ -134,12 +151,16 @@ export async function toggleDevices(
   );
 }
 
-async function requireDeviceAccess(id: string, user: AuthenticatedUser): Promise<void> {
-  const device = await prisma.device.findFirst({
-    where: { id, ...getBuildingScope(user) },
-    select: { id: true },
-  });
-  if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+async function appendBuildingFloor(
+  transaction: Prisma.TransactionClient,
+  buildingId: string,
+  floor: string,
+): Promise<void> {
+  await transaction.$executeRaw`
+    UPDATE "Building"
+    SET "floors" = array_append("floors", ${floor})
+    WHERE "id" = ${buildingId} AND NOT (${floor} = ANY("floors"))
+  `;
 }
 
 export async function updateDeviceState(

@@ -7,6 +7,7 @@ export async function createBuilding(input: {
   name: string;
   address?: string | null | undefined;
   timezone: string;
+  floors?: string[] | undefined;
 }) {
   return prisma.building.create({
     data: {
@@ -14,6 +15,7 @@ export async function createBuilding(input: {
       name: input.name,
       timezone: input.timezone,
       ...(input.address === undefined ? {} : { address: input.address }),
+      ...(input.floors === undefined ? {} : { floors: input.floors }),
     },
   });
 }
@@ -34,6 +36,7 @@ export async function updateBuilding(
     name?: string | undefined;
     address?: string | null | undefined;
     timezone?: string | undefined;
+    floors?: string[] | undefined;
   },
 ) {
   return prisma.building.update({
@@ -43,6 +46,7 @@ export async function updateBuilding(
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+      ...(input.floors === undefined ? {} : { floors: input.floors }),
     },
   });
 }

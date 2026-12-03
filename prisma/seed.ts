@@ -118,6 +118,7 @@ async function seed(): Promise<void> {
 			name: "GardaVolt Headquarters",
 			address: "Jakarta, Indonesia",
 			timezone: "Asia/Jakarta",
+			floors: ["Floor 1", "Floor 2", "Floor 3"],
 		},
 		update: {
 			name: "GardaVolt Headquarters",
@@ -152,6 +153,7 @@ async function seed(): Promise<void> {
 					name: device.name,
 					roomZone: device.roomZone,
 					floorNumber: floor.floorNumber,
+					floor: `Floor ${floor.floorNumber}`,
 					category: device.category,
 					ratedWatt: device.ratedWatt,
 				},
