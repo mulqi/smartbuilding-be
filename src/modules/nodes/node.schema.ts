@@ -14,4 +14,9 @@ export const createNodeBodySchema = z.object({
   hardwareUid: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9._:-]+$/),
   name: z.string().trim().min(1).max(100),
   floorNumber: z.number().int().min(0).max(32767),
+  totalPorts: z.number().int().min(1).max(32).default(4),
+});
+
+export const updateNodeBodySchema = z.object({
+  totalPorts: z.number().int().min(1).max(32),
 });

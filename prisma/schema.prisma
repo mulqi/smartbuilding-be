@@ -91,6 +91,7 @@ model ControllerNode {
   hardwareUid  String    @unique @db.VarChar(64)
   name         String    @db.VarChar(100)
   floorNumber  Int       @db.SmallInt
+  totalPorts   Int       @default(4)
   isOnline     Boolean   @default(false)
   ipAddress    String?   @db.VarChar(45)
   wifiRssi     Int?      @db.SmallInt

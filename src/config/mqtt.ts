@@ -25,6 +25,7 @@ const telemetryPayloadSchema = z.object({
 
 const nodeStatusPayloadSchema = z.object({
   online: z.boolean(),
+  channels: z.number().int().min(1).max(32).optional(),
   ip: z.string().min(1).max(45).optional(),
   rssi: z.number().int().min(-32768).max(32767).optional(),
 });
@@ -178,6 +179,7 @@ async function processMessage(topic: string, rawPayload: string): Promise<void> 
     online: result.data.online,
     ...(result.data.ip === undefined ? {} : { ipAddress: result.data.ip }),
     ...(result.data.rssi === undefined ? {} : { wifiRssi: result.data.rssi }),
+    ...(result.data.channels === undefined ? {} : { totalPorts: result.data.channels }),
   });
   if (!node) {
     console.warn(`MQTT status references an unknown node on ${topic}`);

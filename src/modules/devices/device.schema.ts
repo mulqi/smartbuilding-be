@@ -14,7 +14,7 @@ export const listDevicesQuerySchema = z.object({
 export const createDeviceBodySchema = z.object({
   buildingId: z.string().min(1),
   nodeId: z.string().min(1),
-  channel: z.number().int().min(1).max(32767),
+  channel: z.number().int().min(1),
   name: z.string().trim().min(1).max(100),
   roomZone: z.string().trim().min(1).max(80),
   floor: z.string().trim().min(1).max(100),
@@ -27,6 +27,7 @@ export const updateDeviceBodySchema = z
     name: z.string().trim().min(1).max(100).optional(),
     roomZone: z.string().trim().min(1).max(80).optional(),
     floor: z.string().trim().min(1).max(100).optional(),
+    channel: z.number().int().min(1).optional(),
     category: categorySchema.optional(),
     ratedWatt: z.number().finite().min(0).optional(),
   })

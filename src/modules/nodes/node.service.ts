@@ -30,11 +30,50 @@ export async function registerNode(input: {
   hardwareUid: string;
   name: string;
   floorNumber: number;
+  totalPorts: number;
 }, user: AuthenticatedUser) {
   assertBuildingAccess(user, input.buildingId);
   const building = await prisma.building.findUnique({ where: { id: input.buildingId } });
   if (!building) throw new AppError("Building not found", 404, "BUILDING_NOT_FOUND");
   return prisma.controllerNode.create({ data: input });
+}
+
+export async function updateNode(
+  id: string,
+  input: { totalPorts: number },
+  user: AuthenticatedUser,
+) {
+  return prisma.$transaction(async (transaction) => {
+    const node = await transaction.controllerNode.findFirst({
+      where: { id, ...getBuildingScope(user) },
+      select: { id: true },
+    });
+    if (!node) throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
+
+    const lockedNodes = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "ControllerNode" WHERE "id" = ${node.id} FOR UPDATE
+    `;
+    if (lockedNodes.length === 0) {
+      throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
+    }
+
+    const assignedChannels = await transaction.device.aggregate({
+      where: { nodeId: node.id },
+      _max: { channel: true },
+    });
+    if (assignedChannels._max.channel !== null && assignedChannels._max.channel > input.totalPorts) {
+      throw new AppError(
+        "Cannot reduce totalPorts below the highest channel assigned to a connected device.",
+        400,
+        "TOTAL_PORTS_BELOW_ASSIGNED_CHANNEL",
+      );
+    }
+
+    return transaction.controllerNode.update({
+      where: { id: node.id },
+      data: { totalPorts: input.totalPorts },
+    });
+  });
 }
 
 export async function removeNode(id: string, user: AuthenticatedUser): Promise<void> {
@@ -73,6 +112,7 @@ export async function updateNodeStatus(input: {
   online: boolean;
   ipAddress?: string;
   wifiRssi?: number;
+  totalPorts?: number;
 }) {
   const node = await prisma.controllerNode.findFirst({
     where: { hardwareUid: input.hardwareUid, building: { code: input.buildingCode } },
@@ -86,6 +126,7 @@ export async function updateNodeStatus(input: {
       lastSeenAt: new Date(),
       ...(input.ipAddress === undefined ? {} : { ipAddress: input.ipAddress }),
       ...(input.wifiRssi === undefined ? {} : { wifiRssi: input.wifiRssi }),
+      ...(input.totalPorts === undefined ? {} : { totalPorts: input.totalPorts }),
     },
   });
   return updated;
