@@ -13,6 +13,8 @@ export interface ToggleCommandResult {
   commandError?: { code: string; message: string };
 }
 
+const offlineControllerMessage = "Cannot control device while its controller module is offline.";
+
 export async function listDevices(filters: {
   buildingId?: string | undefined;
   floor?: string | undefined;
@@ -109,6 +111,9 @@ export async function toggleDevice(
     include: { node: true, building: true },
   });
   if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+  if (!device.node.isOnline) {
+    throw new AppError(offlineControllerMessage, 409, "CONTROLLER_OFFLINE");
+  }
 
   await updateDeviceState(device.id, state, source);
   try {
@@ -133,10 +138,13 @@ export async function toggleDevices(
 ): Promise<Array<{ id: string; state: DeviceState } & ToggleCommandResult>> {
   const accessibleDevices = await prisma.device.findMany({
     where: { id: { in: ids }, ...getBuildingScope(user) },
-    select: { id: true },
+    select: { id: true, node: { select: { isOnline: true } } },
   });
   if (accessibleDevices.length !== ids.length) {
     throw new AppError("One or more devices were not found", 404, "DEVICE_NOT_FOUND");
+  }
+  if (accessibleDevices.some((device) => !device.node.isOnline)) {
+    throw new AppError(offlineControllerMessage, 409, "CONTROLLER_OFFLINE");
   }
 
   return Promise.all(
