@@ -18,5 +18,6 @@ export const createNodeBodySchema = z.object({
 });
 
 export const updateNodeBodySchema = z.object({
-  totalPorts: z.number().int().min(1).max(32),
-});
+  totalPorts: z.number().int().min(1).max(32).optional(),
+  floorNumber: z.number().int().min(0).max(32767).optional(),
+}).refine((input) => Object.keys(input).length > 0, "Provide at least one node field");

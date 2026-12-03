@@ -110,7 +110,17 @@ const floors = [
 ];
 
 async function seed(): Promise<void> {
-	const seedPassword = "GardaVolt123!";
+	const adminPassword = process.env.SEED_ADMIN_PASSWORD?.trim();
+	const buildingAdminPassword =
+		process.env.SEED_BUILDING_ADMIN_PASSWORD?.trim();
+	const operatorPassword = process.env.SEED_OPERATOR_PASSWORD?.trim();
+
+	if (!adminPassword || !buildingAdminPassword || !operatorPassword) {
+		throw new Error(
+			"Missing required environment variables: SEED_ADMIN_PASSWORD, SEED_BUILDING_ADMIN_PASSWORD, and SEED_OPERATOR_PASSWORD must be set in .env",
+		);
+	}
+
 	const building = await prisma.building.upsert({
 		where: { code: "GARDA-HQ" },
 		create: {
@@ -165,21 +175,21 @@ async function seed(): Promise<void> {
 		seedUser({
 			name: "GardaVolt Administrator",
 			username: "admin",
-			password: seedPassword,
+			password: adminPassword,
 			role: Role.SUPER_ADMIN,
 			buildingId: null,
 		}),
 		seedUser({
 			name: "GardaVolt Building Administrator",
 			username: "admin_hq",
-			password: seedPassword,
+			password: buildingAdminPassword,
 			role: Role.BUILDING_ADMIN,
 			buildingId: building.id,
 		}),
 		seedUser({
 			name: "GardaVolt Operator",
 			username: "operator_hq",
-			password: seedPassword,
+			password: operatorPassword,
 			role: Role.OPERATOR,
 			buildingId: building.id,
 		}),

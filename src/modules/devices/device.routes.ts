@@ -54,6 +54,12 @@ deviceRoutes.patch(
   validateRequest({ params: deviceIdParamsSchema, body: updateDeviceBodySchema }),
   patchDevice,
 );
+deviceRoutes.put(
+  "/:id",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
+  validateRequest({ params: deviceIdParamsSchema, body: updateDeviceBodySchema }),
+  patchDevice,
+);
 deviceRoutes.delete(
   "/:id",
   requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),

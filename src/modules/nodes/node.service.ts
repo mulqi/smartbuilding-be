@@ -40,7 +40,7 @@ export async function registerNode(input: {
 
 export async function updateNode(
   id: string,
-  input: { totalPorts: number },
+  input: { totalPorts?: number | undefined; floorNumber?: number | undefined },
   user: AuthenticatedUser,
 ) {
   return prisma.$transaction(async (transaction) => {
@@ -57,21 +57,26 @@ export async function updateNode(
       throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
     }
 
-    const assignedChannels = await transaction.device.aggregate({
-      where: { nodeId: node.id },
-      _max: { channel: true },
-    });
-    if (assignedChannels._max.channel !== null && assignedChannels._max.channel > input.totalPorts) {
-      throw new AppError(
-        "Cannot reduce totalPorts below the highest channel assigned to a connected device.",
-        400,
-        "TOTAL_PORTS_BELOW_ASSIGNED_CHANNEL",
-      );
+    if (input.totalPorts !== undefined) {
+      const assignedChannels = await transaction.device.aggregate({
+        where: { nodeId: node.id },
+        _max: { channel: true },
+      });
+      if (assignedChannels._max.channel !== null && assignedChannels._max.channel > input.totalPorts) {
+        throw new AppError(
+          "Cannot reduce totalPorts below the highest channel assigned to a connected device.",
+          400,
+          "TOTAL_PORTS_BELOW_ASSIGNED_CHANNEL",
+        );
+      }
     }
 
     return transaction.controllerNode.update({
       where: { id: node.id },
-      data: { totalPorts: input.totalPorts },
+      data: {
+        ...(input.totalPorts === undefined ? {} : { totalPorts: input.totalPorts }),
+        ...(input.floorNumber === undefined ? {} : { floorNumber: input.floorNumber }),
+      },
     });
   });
 }

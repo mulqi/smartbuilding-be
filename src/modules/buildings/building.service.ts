@@ -62,7 +62,7 @@ export async function getBuildingOverview(buildingId: string, user: Authenticate
     include: {
       nodes: { select: { id: true, isOnline: true } },
       devices: {
-        orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
+        orderBy: [{ floor: "asc" }, { name: "asc" }],
         include: {
           node: {
             select: { id: true, name: true, hardwareUid: true, isOnline: true },
@@ -74,11 +74,11 @@ export async function getBuildingOverview(buildingId: string, user: Authenticate
 
   if (!building) return null;
 
-  const devicesByFloor = new Map<number, typeof building.devices>();
+  const devicesByFloor = new Map<string, typeof building.devices>();
   for (const device of building.devices) {
-    const floorDevices = devicesByFloor.get(device.floorNumber) ?? [];
+    const floorDevices = devicesByFloor.get(device.floor) ?? [];
     floorDevices.push(device);
-    devicesByFloor.set(device.floorNumber, floorDevices);
+    devicesByFloor.set(device.floor, floorDevices);
   }
 
   return {
@@ -90,7 +90,15 @@ export async function getBuildingOverview(buildingId: string, user: Authenticate
       totalCurrentWatts: building.devices.reduce((total, device) => total + device.currentWatt, 0),
     },
     floors: [...devicesByFloor.entries()]
-      .sort(([first], [second]) => first - second)
-      .map(([floorNumber, devices]) => ({ floorNumber, devices })),
+      .sort(([firstFloor, firstDevices], [secondFloor, secondDevices]) => {
+        const floorNumberDifference =
+          (firstDevices[0]?.floorNumber ?? 0) - (secondDevices[0]?.floorNumber ?? 0);
+        return floorNumberDifference || firstFloor.localeCompare(secondFloor);
+      })
+      .map(([floor, devices]) => ({
+        floor,
+        floorNumber: devices[0]?.floorNumber ?? 0,
+        devices,
+      })),
   };
 }

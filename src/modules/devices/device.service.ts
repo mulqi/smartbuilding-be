@@ -54,9 +54,10 @@ export async function createDevice(input: {
       throw new AppError("Controller node was not found in the selected building", 404, "NODE_NOT_FOUND");
     }
     await assertChannelAvailable(transaction, node.id, input.channel, node.totalPorts);
+    const floorNumber = parseNumericFloor(input.floor) ?? node.floorNumber;
     await appendBuildingFloor(transaction, input.buildingId, input.floor);
     return transaction.device.create({
-      data: { ...input, floorNumber: node.floorNumber },
+      data: { ...input, floorNumber },
     });
   });
 }
@@ -67,6 +68,7 @@ export async function updateDevice(
     name?: string | undefined;
     roomZone?: string | undefined;
     floor?: string | undefined;
+    floorNumber?: number | undefined;
     channel?: number | undefined;
     category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
     ratedWatt?: number | undefined;
@@ -79,6 +81,23 @@ export async function updateDevice(
       select: { buildingId: true, nodeId: true },
     });
     if (!existing) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
+    const parsedFloorNumber =
+      input.floor === undefined ? undefined : parseNumericFloor(input.floor);
+    if (
+      input.floorNumber !== undefined &&
+      parsedFloorNumber !== undefined &&
+      input.floorNumber !== parsedFloorNumber
+    ) {
+      throw new AppError(
+        "floorNumber must match the number in the floor label.",
+        400,
+        "FLOOR_NUMBER_MISMATCH",
+      );
+    }
+    const floor =
+      input.floor ??
+      (input.floorNumber === undefined ? undefined : `Floor ${input.floorNumber}`);
+    const floorNumber = input.floorNumber ?? parsedFloorNumber;
     if (input.channel !== undefined) {
       await lockControllerNode(transaction, existing.nodeId);
       const node = await transaction.controllerNode.findUnique({
@@ -88,8 +107,8 @@ export async function updateDevice(
       if (!node) throw new AppError("Controller node was not found", 404, "NODE_NOT_FOUND");
       await assertChannelAvailable(transaction, existing.nodeId, input.channel, node.totalPorts, id);
     }
-    if (input.floor !== undefined) {
-      await appendBuildingFloor(transaction, existing.buildingId, input.floor);
+    if (floor !== undefined) {
+      await appendBuildingFloor(transaction, existing.buildingId, floor);
     }
 
     return transaction.device.update({
@@ -97,7 +116,8 @@ export async function updateDevice(
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.roomZone === undefined ? {} : { roomZone: input.roomZone }),
-        ...(input.floor === undefined ? {} : { floor: input.floor }),
+        ...(floor === undefined ? {} : { floor }),
+        ...(floorNumber === undefined ? {} : { floorNumber }),
         ...(input.channel === undefined ? {} : { channel: input.channel }),
         ...(input.category === undefined ? {} : { category: input.category }),
         ...(input.ratedWatt === undefined ? {} : { ratedWatt: input.ratedWatt }),
@@ -179,6 +199,13 @@ async function appendBuildingFloor(
     SET "floors" = array_append("floors", ${floor})
     WHERE "id" = ${buildingId} AND NOT (${floor} = ANY("floors"))
   `;
+}
+
+function parseNumericFloor(floor: string): number | undefined {
+  const match = /^floor\s+(\d+)$/i.exec(floor.trim());
+  if (!match) return undefined;
+  const floorNumber = Number(match[1]);
+  return Number.isSafeInteger(floorNumber) && floorNumber <= 32767 ? floorNumber : undefined;
 }
 
 async function assertChannelAvailable(

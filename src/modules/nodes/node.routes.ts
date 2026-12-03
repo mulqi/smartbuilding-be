@@ -26,6 +26,12 @@ nodeRoutes.patch(
   validateRequest({ params: nodeIdParamsSchema, body: updateNodeBodySchema }),
   patchNode,
 );
+nodeRoutes.put(
+  "/:id",
+  requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
+  validateRequest({ params: nodeIdParamsSchema, body: updateNodeBodySchema }),
+  patchNode,
+);
 nodeRoutes.delete(
   "/:id",
   requireRole(Role.SUPER_ADMIN, Role.BUILDING_ADMIN),
