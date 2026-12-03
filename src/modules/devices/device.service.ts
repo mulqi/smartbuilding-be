@@ -15,17 +15,17 @@ export interface ToggleCommandResult {
 
 export async function listDevices(filters: {
   buildingId?: string | undefined;
-  floorNumber?: number | undefined;
+  floor?: string | undefined;
   category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
 }, user: AuthenticatedUser) {
   return prisma.device.findMany({
     where: {
       ...(filters.buildingId ? { buildingId: filters.buildingId } : {}),
-      ...(filters.floorNumber === undefined ? {} : { floorNumber: filters.floorNumber }),
+      ...(filters.floor === undefined ? {} : { floor: filters.floor }),
       ...(filters.category ? { category: filters.category } : {}),
       ...getBuildingScope(user),
     },
-    orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
+    orderBy: [{ floor: "asc" }, { name: "asc" }],
     include: {
       node: { select: { id: true, name: true, hardwareUid: true, isOnline: true } },
     },
@@ -38,8 +38,7 @@ export async function createDevice(input: {
   channel: number;
   name: string;
   roomZone: string;
-  floorNumber: number;
-  floor?: string | undefined;
+  floor: string;
   category: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER";
   ratedWatt: number;
 }, user: AuthenticatedUser) {
@@ -50,13 +49,11 @@ export async function createDevice(input: {
   if (!node || node.buildingId !== input.buildingId) {
     throw new AppError("Controller node was not found in the selected building", 404, "NODE_NOT_FOUND");
   }
-  if (node.floorNumber !== input.floorNumber) {
-    throw new AppError("Device floor must match its controller node", 400, "FLOOR_MISMATCH");
-  }
-  const floor = input.floor ?? `Floor ${input.floorNumber}`;
   return prisma.$transaction(async (transaction) => {
-    await appendBuildingFloor(transaction, input.buildingId, floor);
-    return transaction.device.create({ data: { ...input, floor } });
+    await appendBuildingFloor(transaction, input.buildingId, input.floor);
+    return transaction.device.create({
+      data: { ...input, floorNumber: node.floorNumber },
+    });
   });
 }
 
