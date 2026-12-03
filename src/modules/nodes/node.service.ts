@@ -3,12 +3,26 @@ import { assertBuildingAccess, getBuildingScope } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
 import type { AuthenticatedUser } from "../auth/auth.service";
 
-export async function listNodes(buildingId: string | undefined, user: AuthenticatedUser) {
-  return prisma.controllerNode.findMany({
-    where: { ...(buildingId ? { buildingId } : {}), ...getBuildingScope(user) },
+export async function listNodes(
+  filters: { buildingId?: string | undefined; buildingCode?: string | undefined },
+  user: AuthenticatedUser,
+) {
+  const nodes = await prisma.controllerNode.findMany({
+    where: {
+      ...(filters.buildingId ? { buildingId: filters.buildingId } : {}),
+      ...(filters.buildingCode ? { building: { code: filters.buildingCode } } : {}),
+      ...getBuildingScope(user),
+    },
     orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
     include: { _count: { select: { devices: true } } },
   });
+  return nodes.map((node) => ({
+    ...node,
+    online: node.isOnline,
+    ip: node.ipAddress,
+    rssi: node.wifiRssi,
+    lastSeen: node.lastSeenAt,
+  }));
 }
 
 export async function registerNode(input: {
@@ -24,10 +38,33 @@ export async function registerNode(input: {
 }
 
 export async function removeNode(id: string, user: AuthenticatedUser): Promise<void> {
-  const result = await prisma.controllerNode.deleteMany({
-    where: { id, ...getBuildingScope(user) },
+  await prisma.$transaction(async (transaction) => {
+    const node = await transaction.controllerNode.findFirst({
+      where: { id, ...getBuildingScope(user) },
+      select: { id: true },
+    });
+    if (!node) throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
+
+    const lockedNodes = await transaction.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "ControllerNode" WHERE "id" = ${node.id} FOR UPDATE
+    `;
+    if (lockedNodes.length === 0) {
+      throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
+    }
+
+    const connectedDevices = await transaction.device.count({
+      where: { nodeId: node.id },
+    });
+    if (connectedDevices > 0) {
+      throw new AppError(
+        "Cannot delete module while devices are still connected to its ports. Remove or reassign the devices first.",
+        400,
+        "NODE_HAS_CONNECTED_DEVICES",
+      );
+    }
+
+    await transaction.controllerNode.delete({ where: { id: node.id } });
   });
-  if (result.count === 0) throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
 }
 
 export async function updateNodeStatus(input: {

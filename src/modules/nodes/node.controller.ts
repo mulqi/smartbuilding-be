@@ -11,7 +11,7 @@ import { listNodes, registerNode, removeNode } from "./node.service";
 
 export async function getNodes(request: Request, response: Response): Promise<void> {
   const query = getValidated<ReturnType<typeof listNodesQuerySchema.parse>>(response, "query");
-  sendSuccess(response, await listNodes(query.buildingId, getAuthenticatedUser(request)));
+  sendSuccess(response, await listNodes(query, getAuthenticatedUser(request)));
 }
 
 export async function createNode(request: Request, response: Response): Promise<void> {

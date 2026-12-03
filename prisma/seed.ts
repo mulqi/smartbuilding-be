@@ -127,17 +127,16 @@ async function seed(): Promise<void> {
 	});
 
 	for (const floor of floors) {
-		const node = await prisma.controllerNode.upsert({
+		const existingNode = await prisma.controllerNode.findUnique({
 			where: { hardwareUid: floor.node.hardwareUid },
-			create: {
+			select: { id: true },
+		});
+		if (existingNode) continue;
+
+		const node = await prisma.controllerNode.create({
+			data: {
 				buildingId: building.id,
 				hardwareUid: floor.node.hardwareUid,
-				name: floor.node.name,
-				floorNumber: floor.floorNumber,
-				isOnline: true,
-			},
-			update: {
-				buildingId: building.id,
 				name: floor.node.name,
 				floorNumber: floor.floorNumber,
 				isOnline: true,
@@ -145,20 +144,11 @@ async function seed(): Promise<void> {
 		});
 
 		for (const device of floor.devices) {
-			await prisma.device.upsert({
-				where: { nodeId_channel: { nodeId: node.id, channel: device.channel } },
-				create: {
+			await prisma.device.create({
+				data: {
 					buildingId: building.id,
 					nodeId: node.id,
 					channel: device.channel,
-					name: device.name,
-					roomZone: device.roomZone,
-					floorNumber: floor.floorNumber,
-					category: device.category,
-					ratedWatt: device.ratedWatt,
-				},
-				update: {
-					buildingId: building.id,
 					name: device.name,
 					roomZone: device.roomZone,
 					floorNumber: floor.floorNumber,

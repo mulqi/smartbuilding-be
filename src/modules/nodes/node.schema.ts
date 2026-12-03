@@ -6,6 +6,7 @@ export const nodeIdParamsSchema = z.object({
 
 export const listNodesQuerySchema = z.object({
   buildingId: z.string().min(1).optional(),
+  buildingCode: z.string().trim().min(1).max(32).optional(),
 });
 
 export const createNodeBodySchema = z.object({
