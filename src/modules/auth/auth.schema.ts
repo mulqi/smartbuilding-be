@@ -2,12 +2,8 @@ import { z } from "zod";
 import { strongPasswordSchema, usernameSchema } from "../users/user.schema";
 
 export const loginBodySchema = z.object({
-  username: usernameSchema,
-  password: z
-    .string()
-    .min(1)
-    .max(72)
-    .refine((password) => Buffer.byteLength(password, "utf8") <= 72),
+  username: z.string().trim().toLowerCase().min(1),
+  password: z.string().min(1),
 });
 
 export const resetPasswordBodySchema = z

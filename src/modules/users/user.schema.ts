@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-export const usernameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,32}$/);
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-zA-Z0-9_-]{3,32}$/);
 
 export const strongPasswordSchema = z
   .string()
