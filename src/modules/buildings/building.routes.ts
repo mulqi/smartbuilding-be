@@ -34,6 +34,12 @@ buildingRoutes.patch(
   validateRequest({ params: buildingIdPathParamsSchema, body: updateBuildingBodySchema }),
   patchBuilding,
 );
+buildingRoutes.put(
+  "/buildings/:id",
+  requireRole(Role.SUPER_ADMIN),
+  validateRequest({ params: buildingIdPathParamsSchema, body: updateBuildingBodySchema }),
+  patchBuilding,
+);
 buildingRoutes.delete(
   "/buildings/:id",
   requireRole(Role.SUPER_ADMIN),

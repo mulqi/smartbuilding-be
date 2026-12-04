@@ -340,6 +340,21 @@ export const openApiSpec: JsonObject = {
         [pathParameter("id", "Building record ID")],
         jsonRequestBody("Building fields to update", "UpdateBuildingInput"),
       ),
+      put: operation(
+        "Buildings",
+        "Update a building (SUPER_ADMIN only)",
+        {
+          "200": successResponse("Building updated", schemaRef("Building")),
+          "400": errorResponse("Request validation failed"),
+          "401": errorResponse("Authentication required"),
+          "403": errorResponse("SUPER_ADMIN role required"),
+          "404": errorResponse("Building not found"),
+          "409": errorResponse("Building code already exists"),
+          ...genericFailureResponses,
+        },
+        [pathParameter("id", "Building record ID")],
+        jsonRequestBody("Building fields to update", "UpdateBuildingInput"),
+      ),
       delete: operation(
         "Buildings",
         "Delete a building and its resources (SUPER_ADMIN only)",
@@ -966,7 +981,13 @@ export const openApiSpec: JsonObject = {
           },
           name: { type: "string", minLength: 1, maxLength: 100 },
           address: { type: "string", maxLength: 255, nullable: true },
-          timezone: { type: "string", minLength: 1, maxLength: 50, default: "Asia/Jakarta" },
+          timezone: {
+            type: "string",
+            minLength: 1,
+            maxLength: 50,
+            default: "Asia/Jakarta",
+            description: "Valid IANA timezone identifier, for example Asia/Jakarta or Europe/London.",
+          },
         },
       },
       UpdateBuildingInput: {
@@ -981,7 +1002,12 @@ export const openApiSpec: JsonObject = {
           },
           name: { type: "string", minLength: 1, maxLength: 100 },
           address: { type: "string", maxLength: 255, nullable: true },
-          timezone: { type: "string", minLength: 1, maxLength: 50 },
+          timezone: {
+            type: "string",
+            minLength: 1,
+            maxLength: 50,
+            description: "Valid IANA timezone identifier, for example Asia/Jakarta or Europe/London.",
+          },
         },
       },
       Building: {

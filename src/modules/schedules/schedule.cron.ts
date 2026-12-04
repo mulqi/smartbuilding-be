@@ -13,6 +13,12 @@ const weekdayNumbers: Record<string, number> = {
   Sat: 6,
 };
 
+interface LocalScheduleMinute {
+  day: number | undefined;
+  timeOfDay: string;
+  key: string;
+}
+
 let schedulerTask: ReturnType<typeof cron.schedule> | null = null;
 
 export function startScheduleCron(): void {
@@ -39,17 +45,20 @@ async function evaluateSchedules(): Promise<void> {
   minuteStart.setUTCSeconds(0, 0);
 
   for (const schedule of schedules) {
-    const timeParts = new Intl.DateTimeFormat("en-US", {
-      timeZone: schedule.device.building.timezone,
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(now);
-    const parts = new Map(timeParts.map(({ type, value }) => [type, value]));
-    const day = weekdayNumbers[parts.get("weekday") ?? ""];
-    const timeOfDay = `${parts.get("hour") ?? ""}:${parts.get("minute") ?? ""}`;
-    if (timeOfDay !== schedule.timeOfDay || day === undefined || !schedule.daysOfWeek.includes(day)) {
+    const timezone = schedule.device.building.timezone;
+    const localMinute = getScheduleLocalMinute(now, timezone);
+    if (
+      localMinute.timeOfDay !== schedule.timeOfDay ||
+      localMinute.day === undefined ||
+      !schedule.daysOfWeek.includes(localMinute.day)
+    ) {
+      continue;
+    }
+
+    if (
+      schedule.lastRunAt !== null &&
+      getScheduleLocalMinute(schedule.lastRunAt, timezone).key === localMinute.key
+    ) {
       continue;
     }
 
@@ -59,7 +68,7 @@ async function evaluateSchedules(): Promise<void> {
         isEnabled: true,
         OR: [{ lastRunAt: null }, { lastRunAt: { lt: minuteStart } }],
       },
-      data: { lastRunAt: now },
+      data: { lastRunAt: minuteStart },
     });
     if (claimed.count === 0) continue;
 
@@ -75,10 +84,35 @@ async function evaluateSchedules(): Promise<void> {
       });
     } catch (error: unknown) {
       await prisma.schedule.updateMany({
-        where: { id: schedule.id, lastRunAt: now },
+        where: { id: schedule.id, lastRunAt: minuteStart },
         data: { lastRunAt: schedule.lastRunAt },
       });
       console.error(`Schedule execution failed for ${schedule.id}`, error);
     }
   }
+}
+
+export function getScheduleLocalMinute(date: Date, timezone: string): LocalScheduleMinute {
+  const formattedParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const parts = new Map(formattedParts.map(({ type, value }) => [type, value]));
+  const year = parts.get("year") ?? "";
+  const month = parts.get("month") ?? "";
+  const dayOfMonth = parts.get("day") ?? "";
+  const hour = parts.get("hour") ?? "";
+  const minute = parts.get("minute") ?? "";
+
+  return {
+    day: weekdayNumbers[parts.get("weekday") ?? ""],
+    timeOfDay: `${hour}:${minute}`,
+    key: `${year}-${month}-${dayOfMonth}T${hour}:${minute}`,
+  };
 }

@@ -5,6 +5,13 @@ const floorsSchema = z
   .min(1)
   .transform((floors) => [...new Set(floors)]);
 
+const timezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(50)
+  .refine(isValidTimezone, "Timezone must be a valid IANA timezone identifier");
+
 export const buildingIdParamsSchema = z.object({
   buildingId: z.string().min(1),
 });
@@ -17,7 +24,7 @@ export const createBuildingBodySchema = z.object({
   code: z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9._-]+$/),
   name: z.string().trim().min(1).max(100),
   address: z.string().trim().max(255).nullable().optional(),
-  timezone: z.string().trim().min(1).max(50).default("Asia/Jakarta"),
+  timezone: timezoneSchema.default("Asia/Jakarta"),
   floors: floorsSchema.optional(),
 });
 
@@ -26,7 +33,17 @@ export const updateBuildingBodySchema = z
     code: z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9._-]+$/).optional(),
     name: z.string().trim().min(1).max(100).optional(),
     address: z.string().trim().max(255).nullable().optional(),
-    timezone: z.string().trim().min(1).max(50).optional(),
+    timezone: timezoneSchema.optional(),
     floors: floorsSchema.optional(),
   })
   .refine((input) => Object.keys(input).length > 0, "Provide at least one building field");
+
+function isValidTimezone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return true;
+  } catch (error: unknown) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
