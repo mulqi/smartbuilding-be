@@ -3,12 +3,15 @@ import { Role } from "@prisma/client";
 import { authenticate, requireRole } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
 import {
+  photoParams,
+  photoQuery,
   buildingIdParamsSchema,
   buildingIdPathParamsSchema,
   createBuildingBodySchema,
   updateBuildingBodySchema,
 } from "./building.schema";
 import {
+  getPhotoFile,
   getBuildings,
   getPhotos,
   getOverview,
@@ -25,8 +28,13 @@ buildingRoutes.use("/buildings", authenticate);
 buildingRoutes.get("/buildings", getBuildings);
 buildingRoutes.get(
   "/buildings/:id/photos",
-  validateRequest({ params: buildingIdPathParamsSchema }),
+  validateRequest({ params: buildingIdPathParamsSchema, query: photoQuery }),
   getPhotos,
+);
+buildingRoutes.get(
+  "/buildings/:id/photos/:key",
+  validateRequest({ params: photoParams }),
+  getPhotoFile,
 );
 buildingRoutes.post(
   "/buildings",

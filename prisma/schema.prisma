@@ -56,7 +56,7 @@ model Building {
 model BuildingPhoto {
   buildingId String
   floor      String   @db.VarChar(100)
-  image      Bytes
+  path       String   @unique @db.VarChar(41)
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
 
   @@id([buildingId, floor])

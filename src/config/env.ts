@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const environmentSchema = z.object({
   DATABASE_URL: z.string().url(),
+  PHOTO_STORAGE_DIR: z.string().trim().min(1).default("storage/photos"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   MQTT_BROKER_URL: z.string().url().default("mqtt://localhost:1883"),
   MQTT_CLIENT_ID: z.string().min(1).default("smartbuilding-be"),

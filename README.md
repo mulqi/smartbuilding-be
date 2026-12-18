@@ -28,7 +28,7 @@ cp .env.example .env
 
 Set `DATABASE_URL` to your PostgreSQL database. Configure `MQTT_BROKER_URL` and, if required by your broker, `MQTT_USERNAME` and `MQTT_PASSWORD`. Set `JWT_SECRET` to a random value of at least 32 characters. Do not commit `.env`. Adjust `PORT` and `CORS_ORIGIN` if your local setup requires different values.
 
-Apply the Prisma migrations, seed the sample building and user accounts, and start the development server:
+For an existing installation, follow the photo migration instructions below before applying migrations. For a new installation, apply the Prisma migrations, seed the sample building and user accounts, and start the development server:
 
 ```sh
 yarn prisma migrate dev
@@ -44,7 +44,25 @@ The API is available under `/api/v1`. Except for `GET /api/v1/health`, `POST /ap
 
 Device toggles persist the requested state before attempting MQTT publication. A zero-watt device or offline controller does not block the state update; the response reports whether the command was published.
 
-Apply the Prisma migrations before enabling photo uploads. The building editor sends only changed photos in `photos` as entries with a `floor` and a WebP data URL in `data`. An empty floor identifies the cover. A null data value resets the image. Read photos through the authenticated `GET /api/v1/buildings/:id/photos` endpoint. Add `?cover=1` to load the cover alone.
+## Shared building and floor photos
+
+Set `PHOTO_STORAGE_DIR` to a dedicated persistent volume shared by all API instances serving the same database. The default is `storage/photos` relative to the working directory. Keep this directory private and outside static web roots. Back it up together with PostgreSQL. The adapter in `src/storage/photos.ts` stores random WebP keys. Only the key is saved in PostgreSQL.
+
+**Migration from browser storage** — Photos previously saved in `localStorage` cannot be migrated automatically. Upload them again through the building editor. The dashboard shows default illustrations for missing photos.
+
+**Upgrade from database images**
+
+1. Stop all API writers, back up the DB and volume, set the same database and volume for all commands, and run `yarn install --frozen-lockfile` and `yarn build`.
+2. Run `yarn photos:export` before `yarn prisma migrate deploy`. Export verifies each existing WebP against the saved file and can be repeated. Resolve validation or storage failures before proceeding. The migration rejects unexported or changed byte arrays before dropping the legacy column. If deployment was attempted prematurely, verify the rollback, run the export, mark the failed migration with `yarn prisma migrate resolve --rolled-back 20261218010000_photo_paths`, then retry deployment.
+3. Deploy BE and FE together. Configure the FE with `NEXT_PUBLIC_USE_MOCK=false`. Verify the cover and floor images under both administrator roles and an assigned operator.
+
+**API contract**
+
+POST buildings and PATCH/PUT a building accept `photos` in the existing JSON body. Send only changed targets with `floor` (empty for cover), optional converted `filename` ending in `.webp`, and `data` (static WebP data URL or null to reset). Maximum decoded size is 1 MiB and 16 million pixels per image, with an 8 MiB JSON body limit. Authenticated `GET /api/v1/buildings/:id/photos` returns a map from floor to API-relative path. Add `?cover=1` for the cover alone. Fetch each path against the API base with the bearer token. The binary response is privately cached for five minutes and replacements receive new keys.
+
+Replacements, resets and deletions retire old files after commit. Failed transactions discard staged files. After a process crash or cleanup error, stop writers and run `yarn photos:prune` to review unreferenced files. Verify the database and dedicated volume match before running `yarn photos:prune --apply` offline.
+
+Run `NODE_ENV=test yarn tsx --test tests/*.test.ts` using a disposable migrated PostgreSQL database and separate photo directory on Node 22+ for the WebSocket test.
 
 Send the building's `updatedAt` as `expectedUpdatedAt` to detect stale edits. The floor editor keeps the original order of retained floors and appends new entries. Only Garda admins can send `removedFloors`, using the original labels of unused floors. The `building:updated` event carries the updated building record without image bytes.
 

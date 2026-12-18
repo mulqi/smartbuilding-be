@@ -5,6 +5,8 @@
   "author": "mulqy al-khautsar <mulkoi92@gmail.com>",
   "license": "MIT",
   "scripts": {
+    "photos:export": "tsx prisma/export-photos.ts",
+    "photos:prune": "tsx prisma/prune-photos.ts",
     "dev": "tsx watch src/server.ts",
     "build": "prisma generate && tsc --project tsconfig.json",
     "start": "node dist/src/server.js"
@@ -24,6 +26,7 @@
     "morgan": "^1.12.1",
     "mqtt": "^5.16.1",
     "node-cron": "^4.6.0",
+    "sharp": "0.34.5",
     "socket.io": "^4.8.4",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"

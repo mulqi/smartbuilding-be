@@ -1,3 +1,4 @@
+import { readPhoto } from "./photo.service";
 import type { Request, Response } from "express";
 import { prisma } from "../../config/prisma";
 import { mqttIsConnected } from "../../config/mqtt";
@@ -6,6 +7,7 @@ import { getAuthenticatedUser } from "../../middlewares/auth";
 import { getValidated } from "../../middlewares/validate";
 import { sendSuccess } from "../../utils/apiResponse";
 import {
+  photoParams,
   buildingIdPathParamsSchema,
   createBuildingBodySchema,
   updateBuildingBodySchema,
@@ -41,7 +43,8 @@ export async function getBuildings(request: Request, response: Response): Promis
 export async function getPhotos(request: Request, response: Response): Promise<void> {
   const { id } = getValidated<{ id: string }>(response, "params");
   response.set("Cache-Control", "private, no-store");
-  sendSuccess(response, await listBuildingPhotos(id, getAuthenticatedUser(request), request.query.cover === "1"));
+  const { cover } = getValidated<{ cover?: string }>(response, "query");
+  sendSuccess(response, await listBuildingPhotos(id, getAuthenticatedUser(request), cover === "1"));
 }
 
 export async function postBuilding(_request: Request, response: Response): Promise<void> {
@@ -72,4 +75,12 @@ export async function getOverview(request: Request, response: Response): Promise
   const building = await getBuildingOverview(buildingId, getAuthenticatedUser(request));
   if (!building) throw new AppError("Building not found", 404, "BUILDING_NOT_FOUND");
   sendSuccess(response, building);
+}
+
+export async function getPhotoFile(request: Request, response: Response): Promise<void> {
+  const { id, key } = getValidated<ReturnType<typeof photoParams.parse>>(response, "params");
+  const bytes = await readPhoto(id, key, getAuthenticatedUser(request));
+  response.vary("Authorization");
+  response.set("Cache-Control", "private, max-age=300, must-revalidate");
+  response.type("image/webp").send(bytes);
 }

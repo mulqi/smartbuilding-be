@@ -6,47 +6,15 @@ import { getBuildingScope, assertBuildingAccess } from "../../middlewares/auth";
 import type { AuthenticatedUser } from "../auth/auth.service";
 
 import type { createBuildingBodySchema, updateBuildingBodySchema } from "./building.schema";
+import { withPhotos } from "./photo.service";
+
+export { listBuildingPhotos } from "./photo.service";
 
 type CreateInput = ReturnType<typeof createBuildingBodySchema.parse>;
 type UpdateInput = ReturnType<typeof updateBuildingBodySchema.parse>;
 
-export async function listBuildingPhotos(id: string, user: AuthenticatedUser, cover = false) {
-  assertBuildingAccess(user, id);
-  const rows = await prisma.buildingPhoto.findMany({
-    where: { buildingId: id, ...(cover ? { floor: "" } : {}) },
-  });
-  return Object.fromEntries(
-    rows.map(({ floor, image }) => [
-      floor,
-      "data:image/webp;base64," + Buffer.from(image).toString("base64"),
-    ]),
-  );
-}
-
-async function savePhotos(
-  tx: Prisma.TransactionClient,
-  buildingId: string,
-  floors: string[],
-  changes: CreateInput["photos"],
-) {
-  if (!changes) return;
-  for (const { floor, data } of changes) {
-    if (floor && !floors.includes(floor)) throw new AppError("Unknown floor", 400, "INVALID_FLOOR");
-    if (data === null) {
-      await tx.buildingPhoto.deleteMany({ where: { buildingId, floor } });
-    } else {
-      const image = Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
-      await tx.buildingPhoto.upsert({
-        where: { buildingId_floor: { buildingId, floor } },
-        create: { buildingId, floor, image },
-        update: { image },
-      });
-    }
-  }
-}
-
 export async function createBuilding(input: CreateInput) {
-  return prisma.$transaction(async (tx) => {
+  return withPhotos(input.photos, async (tx, savePhotos) => {
     const saved = await tx.building.create({
       data: {
         code: input.code,
@@ -56,7 +24,7 @@ export async function createBuilding(input: CreateInput) {
         ...(input.floors === undefined ? {} : { floors: input.floors }),
       },
     });
-    await savePhotos(tx, saved.id, saved.floors, input.photos);
+    await savePhotos(saved.id, saved.floors);
     return saved;
   });
 }
@@ -76,6 +44,7 @@ async function syncFloors(
   previous: string[],
   floors: string[],
   removed: string[],
+  retired: string[],
 ) {
   const retained = previous.filter((name) => !removed.includes(name));
   if (retained.length + removed.length !== previous.length || floors.length < retained.length) {
@@ -86,6 +55,8 @@ async function syncFloors(
     if ((await tx.device.count({ where })) || (await tx.controllerNode.count({ where }))) {
       throw new AppError("Floor is in use", 409, "FLOOR_IN_USE");
     }
+    const deleted = await tx.buildingPhoto.findMany({ where });
+    retired.push(...deleted.map(({ path }) => path));
     await tx.buildingPhoto.deleteMany({ where });
   }
   const changes = retained.flatMap((name, i) =>
@@ -128,7 +99,7 @@ export async function updateBuilding(id: string, input: UpdateInput, user: Authe
   }
   if (removedFloors && !floors) throw new AppError("Missing floors", 400, "INVALID_FLOOR");
 
-  const saved = await prisma.$transaction(async (tx) => {
+  const saved = await withPhotos(photos, async (tx, savePhotos, retired) => {
     const [current] = await tx.$queryRaw<{ floors: string[]; updatedAt: Date }[]>`
       SELECT "floors", "updatedAt" FROM "Building" WHERE "id" = ${id} FOR UPDATE
     `;
@@ -145,9 +116,9 @@ export async function updateBuilding(id: string, input: UpdateInput, user: Authe
         (floors.length < current.floors.length
           ? current.floors.filter((name) => !floors.includes(name))
           : []);
-      await syncFloors(tx, id, current.floors, floors, removed);
+      await syncFloors(tx, id, current.floors, floors, removed, retired);
     }
-    await savePhotos(tx, id, floors ?? current.floors, photos);
+    await savePhotos(id, floors ?? current.floors);
     return tx.building.update({
       where: { id },
       data: {
@@ -165,7 +136,12 @@ export async function updateBuilding(id: string, input: UpdateInput, user: Authe
 }
 
 export async function deleteBuilding(id: string): Promise<void> {
-  await prisma.building.delete({ where: { id } });
+  await withPhotos(undefined, async (tx, _save, retired) => {
+    await tx.$queryRaw`SELECT "id" FROM "Building" WHERE "id" = ${id} FOR UPDATE`;
+    const photos = await tx.buildingPhoto.findMany({ where: { buildingId: id } });
+    retired.push(...photos.map(({ path }) => path));
+    await tx.building.delete({ where: { id } });
+  });
 }
 
 export async function getBuildingOverview(buildingId: string, user: AuthenticatedUser) {

@@ -44,6 +44,10 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     }
   }
 
+  if (error instanceof Error && "type" in error && error.type === "entity.too.large") {
+    writeError(response, 413, "PAYLOAD_TOO_LARGE", "Request body too large");
+    return;
+  }
   if (isJsonSyntaxError(error)) {
     writeError(response, 400, "INVALID_JSON", "Request body contains invalid JSON");
     return;
