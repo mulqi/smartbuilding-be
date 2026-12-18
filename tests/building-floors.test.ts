@@ -104,6 +104,33 @@ test(
       { code: "FLOOR_IN_USE" },
     );
 
+    const removeNode = { floors: ["A", "C"], removedFloors: ["B"] };
+    await assert.rejects(updateBuilding(buildingId, removeNode, admin), {
+      statusCode: 409, code: "FLOOR_IN_USE",
+      details: { floors: ["B"], devices: 0, nodes: 1, activeSchedules: 0 },
+    });
+    assert.ok(await photoStorage.read(floor.split("/").pop()!));
+
+    const removeDevice = { floors: ["B", "C"], removedFloors: ["A"] };
+    const schedule = await prisma.schedule.create({
+      data: { deviceId: device.id, name: "Morning", actionState: "ON", timeOfDay: "07:00", daysOfWeek: [1] },
+    });
+    await assert.rejects(updateBuilding(buildingId, removeDevice, admin), {
+      statusCode: 409, code: "FLOOR_IN_USE",
+      details: { floors: ["A"], devices: 1, nodes: 0, activeSchedules: 1 },
+    });
+    await prisma.schedule.update({ where: { id: schedule.id }, data: { isEnabled: false } });
+    await assert.rejects(updateBuilding(buildingId, removeDevice, admin), {
+      statusCode: 409, details: { floors: ["A"], devices: 1, nodes: 0, activeSchedules: 0 },
+    });
+    await prisma.schedule.update({ where: { id: schedule.id }, data: { isEnabled: true } });
+    await assert.rejects(updateBuilding(buildingId, { ...removeNode, moveToFloor: "C" }, admin), {
+      statusCode: 403,
+    });
+    await assert.rejects(updateBuilding(buildingId, { ...removeNode, moveToFloor: "B" }, garda), {
+      statusCode: 400,
+    });
+
     const renamed = await updateBuilding(buildingId, { floors: ["Lobby", "A", "C"] }, garda);
     assert.equal(renamed.floors[0], "Lobby");
     assert.deepEqual(await listBuildingPhotos(buildingId, admin), { "": cover, Lobby: floor });
@@ -113,7 +140,28 @@ test(
     await updateBuilding(buildingId, { photos: [{ floor: "", data }, { floor: "C", data }] }, garda);
     assert.equal(await photoStorage.read(key), null);
     const changed = await listBuildingPhotos(buildingId, admin);
-    await updateBuilding(buildingId, { floors: ["Lobby", "A"], removedFloors: ["C"] }, garda);
+    const orphan = await photoStorage.put(Buffer.from(data.split(",")[1]!, "base64"));
+    await prisma.buildingPhoto.create({ data: { buildingId, path: orphan, floor: "Legacy" } });
+    const removal = { floors: ["Lobby", "A"], removedFloors: ["C"] };
+    await assert.rejects(updateBuilding(buildingId, { ...removal, photos: [{ floor: "C", data }] }, admin), {
+      code: "INVALID_FLOOR",
+    });
+    assert.ok(await photoStorage.read(orphan));
+    await updateBuilding(buildingId, removal, admin);
+    assert.equal(await photoStorage.read(orphan), null);
+    assert.deepEqual(await listBuildingPhotos(buildingId, garda), { "": changed[""] });
+    await updateBuilding(buildingId, {
+      floors: ["Floor 2"], removedFloors: ["A", "Lobby"], moveToFloor: "Floor 2",
+    }, garda);
+    const moved = await prisma.device.findUniqueOrThrow({
+      where: { id: device.id }, include: { node: true, schedules: true },
+    });
+    assert.equal(moved.floor, "Floor 2");
+    assert.equal(moved.node.floor, "Floor 2");
+    assert.equal(moved.floorNumber, 2);
+    assert.equal(moved.node.floorNumber, 2);
+    assert.equal(moved.schedules[0]?.id, schedule.id);
+    assert.equal(moved.schedules[0]?.isEnabled, true);
     assert.equal(await photoStorage.read(changed.C!.split("/").pop()!), null);
     await deleteBuilding(buildingId);
     assert.equal(await photoStorage.read(changed[""]!.split("/").pop()!), null);

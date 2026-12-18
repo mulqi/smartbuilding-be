@@ -40,7 +40,7 @@ The seed creates a `GARDA-HQ` building and three accounts: `admin` is a `SUPER_A
 
 The API is available under `/api/v1`. Except for `GET /api/v1/health`, `POST /api/v1/auth/login`, and `POST /api/v1/auth/reset-password`, routes require a JWT bearer token. Login uses a username. Users can set a six-digit Recovery PIN after confirming their current password, then reset their password with that PIN. Self-service password changes require the current password and matching new-password confirmation. Administrators can set a user's password through user management.
 
-`SUPER_ADMIN` can manage all buildings and users. `BUILDING_ADMIN` is restricted to their assigned building, can edit its name, cover and floor photos, rename or append floors, provision its nodes and devices, and can manage its operator accounts. `OPERATOR` can read assigned-building resources, toggle devices, and manage schedules. Login allows 3 failed attempts per 2 minutes per IP, the API allows 300 requests per 15 minutes, and device commands allow 60 requests per minute.
+`SUPER_ADMIN` can manage all buildings and users. `BUILDING_ADMIN` is restricted to their assigned building, can edit its name, cover and floor photos, rename, append or remove unused floors, provision its nodes and devices, and can manage its operator accounts. `OPERATOR` can read assigned-building resources, toggle devices, and manage schedules. Login allows 3 failed attempts per 2 minutes per IP, the API allows 300 requests per 15 minutes, and device commands allow 60 requests per minute.
 
 Device toggles persist the requested state before attempting MQTT publication. A zero-watt device or offline controller does not block the state update; the response reports whether the command was published.
 
@@ -64,7 +64,13 @@ Replacements, resets and deletions retire old files after commit. Failed transac
 
 Run `NODE_ENV=test yarn tsx --test tests/*.test.ts` using a disposable migrated PostgreSQL database and separate photo directory on Node 22+ for the WebSocket test.
 
-Send the building's `updatedAt` as `expectedUpdatedAt` to detect stale edits. The floor editor keeps the original order of retained floors and appends new entries. Only Garda admins can send `removedFloors`, using the original labels of unused floors. The `building:updated` event carries the updated building record without image bytes.
+Send the building's `updatedAt` as `expectedUpdatedAt` to detect stale edits. The floor editor keeps the original order of retained floors and appends new entries. Both admin roles can remove unused floors within their building scope. Operators cannot edit floors.
+
+For PATCH or PUT on `/api/v1/buildings/:id`, send the final nonempty list in `floors` and the original labels to remove in `removedFloors`. Building admins must specify removals explicitly. For example, to remove Storage and keep Lobby, send `{"floors":["Lobby"],"removedFloors":["Storage"]}`.
+
+A floor with any device or controller node returns HTTP 409 (`FLOOR_IN_USE`). Error details include device, node and enabled schedule counts across the requested floors. Disabling a schedule leaves the device in place. A Garda admin can explicitly supply `"moveToFloor":"Lobby"` alongside the removal to relocate affected devices and nodes to a final floor in the same building. Their schedules and logs follow the device IDs. No dependent records are deleted.
+
+Removal also clears stale floor photo references within this building. After commit the server retires the files and sends `building:updated` with the updated building record to the building room and all Garda admins.
 
 Socket.IO events are delivered only to users assigned to the event's building, while `SUPER_ADMIN` users receive events from all buildings. Admin role or building changes disconnect that user's active sockets so updated access takes effect immediately.
 

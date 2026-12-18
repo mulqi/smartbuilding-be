@@ -19,7 +19,7 @@ const updateBuilding = operation(
     "401": errorResponse("Authentication required"),
     "403": errorResponse("Insufficient building permissions"),
     "404": errorResponse("Building not found"),
-    "409": errorResponse("Duplicate code, stale update or floor in use"),
+    "409": errorResponse("Duplicate code, stale update or FLOOR_IN_USE (device, node and active schedule counts)"),
     "413": errorResponse("Photo or JSON body too large"),
     ...genericFailureResponses,
   },
@@ -178,7 +178,15 @@ export const schemas = {
     properties: {
       expectedUpdatedAt: { type: "string", format: "date-time" },
       photos: schemaRef("PhotoChanges"),
-      removedFloors: { type: "array", items: { type: "string" } },
+      removedFloors: {
+        type: "array", minItems: 1, uniqueItems: true,
+        items: { type: "string", minLength: 1, maxLength: 100 },
+        description: "Original labels to remove alongside floors. Required for BUILDING_ADMIN removals within the assigned building. Occupied floors return 409 by default.",
+      },
+      moveToFloor: {
+        type: "string", minLength: 1, maxLength: 100,
+        description: "SUPER_ADMIN only. With removedFloors, relocate nodes and devices to this final floor, preserving schedules and history.",
+      },
       floors: {
         type: "array", minItems: 1, uniqueItems: true,
         items: { type: "string", minLength: 1, maxLength: 100 },

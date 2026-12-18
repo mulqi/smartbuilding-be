@@ -2,8 +2,9 @@ import { z } from "zod";
 import { photoChanges as photosSchema } from "./photo.validation";
 import { photoKey } from "../../storage/photos";
 
+const floorName = z.string().trim().min(1).max(100);
 const floorsSchema = z
-  .array(z.string().trim().min(1).max(100))
+  .array(floorName)
   .min(1)
   .refine(
     (floors) => new Set(floors.map((name) => name.toLowerCase())).size === floors.length,
@@ -53,6 +54,7 @@ export const updateBuildingBodySchema = z
     timezone: timezoneSchema.optional(),
     floors: floorsSchema.optional(),
     removedFloors: floorsSchema.optional(),
+    moveToFloor: floorName.optional(),
     photos: photosSchema.optional(),
     expectedUpdatedAt: z.iso.datetime().optional(),
   })

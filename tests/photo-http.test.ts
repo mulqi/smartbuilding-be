@@ -46,17 +46,21 @@ test("authenticated upload, scoped download and realtime invalidation", {
   const operator = await token(Role.OPERATOR);
   const admin = await token(Role.BUILDING_ADMIN);
   const garda = await token(Role.SUPER_ADMIN);
-  const socket = new WebSocket(origin.replace("http:", "ws:") + "/socket.io/?EIO=4&transport=websocket");
-  const message = () => new Promise<string>((resolve) => {
-    socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
-  });
-  assert.match(await message(), /^0/);
-  socket.send("40" + JSON.stringify({ token: operator }));
-  assert.match(await message(), /^40/);
+  async function connect(bearer: string) {
+    const socket = new WebSocket(origin.replace("http:", "ws:") + "/socket.io/?EIO=4&transport=websocket");
+    const message = () => new Promise<string>((resolve) => {
+      socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
+    });
+    assert.match(await message(), /^0/);
+    socket.send("40" + JSON.stringify({ token: bearer }));
+    assert.match(await message(), /^40/);
+    return { socket, message };
+  }
+  const { socket, message } = await connect(operator);
   const path = "/buildings/" + id;
-  const request = (url: string, bearer: string, body?: unknown) => fetch(origin + "/api/v1" + url, {
+  const request = (url: string, bearer: string, body?: unknown, method = "PATCH") => fetch(origin + "/api/v1" + url, {
     headers: { Authorization: "Bearer " + bearer, "Content-Type": "application/json" },
-    ...(body ? { method: "PATCH", body: JSON.stringify(body) } : {}),
+    ...(body ? { method, body: JSON.stringify(body) } : {}),
   });
   const data = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
   const body = { floors: ["Lobby"], photos: [{ floor: "Lobby", data, filename: "lobby.webp" }] };
@@ -78,4 +82,20 @@ test("authenticated upload, scoped download and realtime invalidation", {
   assert.equal(Buffer.from(await file.arrayBuffer()).toString("base64"), data.split(",")[1]);
   assert.equal((await request(path, garda, body)).status, 200);
   assert.equal((await request(url, admin)).status, 404);
+
+  await request(path, garda, { floors: ["Lobby", "Office"] });
+  const removal = { floors: ["Office"], removedFloors: ["Lobby"] };
+  assert.equal((await request(path, operator, removal)).status, 403);
+  assert.equal((await request(path + "other", admin, removal)).status, 404);
+  assert.equal((await request(path, admin, { removedFloors: ["Lobby"] })).status, 400);
+  assert.equal((await request(path, admin, { ...removal, moveToFloor: "Office" })).status, 403);
+  const listener = await connect(garda);
+  const updated = listener.message();
+  assert.equal((await request(path, admin, removal, "PUT")).status, 200);
+  const [eventName, change] = JSON.parse((await updated).slice(2));
+  assert.equal(eventName, "building:updated");
+  assert.equal(change.buildingId, id);
+  assert.deepEqual(change.building.floors, ["Office"]);
+  assert.deepEqual((await (await request(path + "/photos", garda)).json()).data, {});
+  listener.socket.close();
 });

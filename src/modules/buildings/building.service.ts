@@ -1,4 +1,4 @@
-import { Role, type Prisma } from "@prisma/client";
+import { Role } from "@prisma/client";
 import { AppError } from "../../middlewares/errorHandler";
 import { emitBuildingUpdated } from "../../realtime/socket";
 import { prisma } from "../../config/prisma";
@@ -6,6 +6,7 @@ import { getBuildingScope, assertBuildingAccess } from "../../middlewares/auth";
 import type { AuthenticatedUser } from "../auth/auth.service";
 
 import type { createBuildingBodySchema, updateBuildingBodySchema } from "./building.schema";
+import { syncFloors } from "./floor.service";
 import { withPhotos } from "./photo.service";
 
 export { listBuildingPhotos } from "./photo.service";
@@ -38,66 +39,20 @@ export async function listBuildings(user: AuthenticatedUser) {
   });
 }
 
-async function syncFloors(
-  tx: Prisma.TransactionClient,
-  id: string,
-  previous: string[],
-  floors: string[],
-  removed: string[],
-  retired: string[],
-) {
-  const retained = previous.filter((name) => !removed.includes(name));
-  if (retained.length + removed.length !== previous.length || floors.length < retained.length) {
-    throw new AppError("Invalid floor selection", 400, "INVALID_FLOOR");
-  }
-  if (removed.length) {
-    const where = { buildingId: id, floor: { in: removed } };
-    if ((await tx.device.count({ where })) || (await tx.controllerNode.count({ where }))) {
-      throw new AppError("Floor is in use", 409, "FLOOR_IN_USE");
-    }
-    const deleted = await tx.buildingPhoto.findMany({ where });
-    retired.push(...deleted.map(({ path }) => path));
-    await tx.buildingPhoto.deleteMany({ where });
-  }
-  const changes = retained.flatMap((name, i) =>
-    name === floors[i] ? [] : ([[name, floors[i]!]] as const),
-  );
-  if (!changes.length) return;
-  const targets = new Map(changes);
-  const where = { buildingId: id, floor: { in: [...targets.keys()] } };
-  const photos = await tx.buildingPhoto.findMany({ where });
-  if (photos.length) {
-    await tx.buildingPhoto.deleteMany({ where });
-    await tx.buildingPhoto.createMany({
-      data: photos.map((photo) => ({ ...photo, floor: targets.get(photo.floor)! })),
-    });
-  }
-  // One update per table handles simultaneous swaps without renaming a row twice.
-  const mapping = JSON.stringify(Object.fromEntries(changes));
-  await tx.$executeRaw`
-    UPDATE "ControllerNode" SET "floor" = labels.value, "updatedAt" = NOW()
-    FROM jsonb_each_text(${mapping}::jsonb) AS labels
-    WHERE "buildingId" = ${id} AND "floor" = labels.key
-  `;
-  await tx.$executeRaw`
-    UPDATE "Device" SET "floor" = labels.value, "updatedAt" = NOW()
-    FROM jsonb_each_text(${mapping}::jsonb) AS labels
-    WHERE "buildingId" = ${id} AND "floor" = labels.key
-  `;
-}
-
 export async function updateBuilding(id: string, input: UpdateInput, user: AuthenticatedUser) {
   assertBuildingAccess(user, id);
-  const { floors, photos, expectedUpdatedAt, removedFloors } = input;
+  const { floors, photos, expectedUpdatedAt, removedFloors, moveToFloor } = input;
   const garda = user.role === Role.SUPER_ADMIN;
-  const allowed = ["name", "photos", "floors", "expectedUpdatedAt"];
+  const allowed = ["name", "photos", "floors", "removedFloors", "expectedUpdatedAt"];
   if (
     !garda &&
     (user.role !== Role.BUILDING_ADMIN || Object.keys(input).some((key) => !allowed.includes(key)))
   ) {
     throw new AppError("Building access denied", 403, "FORBIDDEN");
   }
-  if (removedFloors && !floors) throw new AppError("Missing floors", 400, "INVALID_FLOOR");
+  if ((removedFloors && !floors) || (moveToFloor !== undefined && !removedFloors?.length)) {
+    throw new AppError("Removal requires floors and removedFloors", 400, "INVALID_FLOOR");
+  }
 
   const saved = await withPhotos(photos, async (tx, savePhotos, retired) => {
     const [current] = await tx.$queryRaw<{ floors: string[]; updatedAt: Date }[]>`
@@ -108,15 +63,15 @@ export async function updateBuilding(id: string, input: UpdateInput, user: Authe
       throw new AppError("Building changed", 409, "BUILDING_CHANGED");
     }
     if (floors) {
-      if (!garda && floors.length < current.floors.length) {
-        throw new AppError("Floor removal requires a Garda admin", 403, "FORBIDDEN");
+      if (!garda && !removedFloors && floors.length < current.floors.length) {
+        throw new AppError("Specify removedFloors to remove floors", 403, "FORBIDDEN");
       }
       const removed =
         removedFloors ??
         (floors.length < current.floors.length
           ? current.floors.filter((name) => !floors.includes(name))
           : []);
-      await syncFloors(tx, id, current.floors, floors, removed, retired);
+      await syncFloors(tx, id, current.floors, floors, removed, retired, moveToFloor);
     }
     await savePhotos(id, floors ?? current.floors);
     return tx.building.update({
