@@ -8,6 +8,11 @@ import {
   type AuthenticatedUser,
 } from "../modules/auth/auth.service";
 
+interface BuildingFloorsEvent {
+  buildingId: string;
+  floors: string[];
+}
+
 export interface DeviceUpdatedEvent {
   deviceId: string;
   buildingId: string;
@@ -49,6 +54,7 @@ export interface ScheduleTriggeredEvent {
 interface ClientToServerEvents {}
 
 interface ServerToClientEvents {
+  "building:floors": (payload: BuildingFloorsEvent) => void;
   "device:updated": (payload: DeviceUpdatedEvent) => void;
   "node:status": (payload: NodeStatusEvent) => void;
   "telemetry:updated": (payload: TelemetryUpdatedEvent) => void;
@@ -125,6 +131,11 @@ function getSocketServer(): SocketServer {
 
 export function disconnectUserSockets(userId: string): void {
   socketServer?.in(userRoom(userId)).disconnectSockets(true);
+}
+
+export function emitBuildingFloors(payload: BuildingFloorsEvent): void {
+  socketServer?.to(superAdminRoom).to(buildingRoom(payload.buildingId))
+    .emit("building:floors", payload);
 }
 
 export function emitDeviceUpdated(payload: DeviceUpdatedEvent): void {

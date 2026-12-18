@@ -42,13 +42,13 @@ export async function postBuilding(_request: Request, response: Response): Promi
   sendSuccess(response, await createBuilding(input), 201);
 }
 
-export async function patchBuilding(_request: Request, response: Response): Promise<void> {
+export async function patchBuilding(request: Request, response: Response): Promise<void> {
   const { id } = getValidated<ReturnType<typeof buildingIdPathParamsSchema.parse>>(
     response,
     "params",
   );
   const input = getValidated<ReturnType<typeof updateBuildingBodySchema.parse>>(response, "body");
-  sendSuccess(response, await updateBuilding(id, input));
+  sendSuccess(response, await updateBuilding(id, input, getAuthenticatedUser(request)));
 }
 
 export async function removeBuilding(_request: Request, response: Response): Promise<void> {

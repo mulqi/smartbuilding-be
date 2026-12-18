@@ -327,12 +327,12 @@ export const openApiSpec: JsonObject = {
     "/buildings/{id}": {
       patch: operation(
         "Buildings",
-        "Update a building (SUPER_ADMIN only)",
+        "Update a building (BUILDING_ADMIN may only rename or append own floors)",
         {
           "200": successResponse("Building updated", schemaRef("Building")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("SUPER_ADMIN role required"),
+          "403": errorResponse("Insufficient building permissions"),
           "404": errorResponse("Building not found"),
           "409": errorResponse("Building code already exists"),
           ...genericFailureResponses,
@@ -342,12 +342,12 @@ export const openApiSpec: JsonObject = {
       ),
       put: operation(
         "Buildings",
-        "Update a building (SUPER_ADMIN only)",
+        "Update a building (BUILDING_ADMIN may only rename or append own floors)",
         {
           "200": successResponse("Building updated", schemaRef("Building")),
           "400": errorResponse("Request validation failed"),
           "401": errorResponse("Authentication required"),
-          "403": errorResponse("SUPER_ADMIN role required"),
+          "403": errorResponse("Insufficient building permissions"),
           "404": errorResponse("Building not found"),
           "409": errorResponse("Building code already exists"),
           ...genericFailureResponses,
@@ -994,6 +994,10 @@ export const openApiSpec: JsonObject = {
         type: "object",
         minProperties: 1,
         properties: {
+          floors: {
+            type: "array", minItems: 1, uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: 100 },
+          },
           code: {
             type: "string",
             minLength: 1,
@@ -1014,6 +1018,10 @@ export const openApiSpec: JsonObject = {
         type: "object",
         required: ["id", "code", "name", "address", "timezone", "createdAt", "updatedAt"],
         properties: {
+          floors: {
+            type: "array", minItems: 1, uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: 100 },
+          },
           id: { type: "string" },
           code: { type: "string", maxLength: 32 },
           name: { type: "string", maxLength: 100 },

@@ -3,7 +3,8 @@ import { z } from "zod";
 const floorsSchema = z
   .array(z.string().trim().min(1).max(100))
   .min(1)
-  .transform((floors) => [...new Set(floors)]);
+  .refine((floors) => new Set(floors.map((name) => name.toLowerCase())).size === floors.length,
+    "Floor names must be unique");
 
 const timezoneSchema = z
   .string()
@@ -29,7 +30,7 @@ export const createBuildingBodySchema = z.object({
 });
 
 export const updateBuildingBodySchema = z
-  .object({
+  .strictObject({
     code: z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9._-]+$/).optional(),
     name: z.string().trim().min(1).max(100).optional(),
     address: z.string().trim().max(255).nullable().optional(),
