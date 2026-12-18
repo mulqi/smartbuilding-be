@@ -48,6 +48,7 @@ app.use(
   }),
 );
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+app.use("/api/v1/buildings", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/docs.json", (_request, response) => {

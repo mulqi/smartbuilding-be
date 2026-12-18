@@ -324,10 +324,18 @@ export const openApiSpec: JsonObject = {
         }),
       ),
     },
+    "/buildings/{id}/photos": {
+      get: operation("Buildings", "Get building and floor photos (cover=1 for building only)", {
+        "200": successResponse("WebP data URLs by floor, empty key for building", {
+          type: "object", additionalProperties: { type: "string" },
+        }),
+        ...genericFailureResponses,
+      }, [pathParameter("id", "Building record ID")]),
+    },
     "/buildings/{id}": {
       patch: operation(
         "Buildings",
-        "Update a building (BUILDING_ADMIN may only rename or append own floors)",
+        "Update a building (BUILDING_ADMIN can change name, photos and floors of their assigned building)",
         {
           "200": successResponse("Building updated", schemaRef("Building")),
           "400": errorResponse("Request validation failed"),
@@ -342,7 +350,7 @@ export const openApiSpec: JsonObject = {
       ),
       put: operation(
         "Buildings",
-        "Update a building (BUILDING_ADMIN may only rename or append own floors)",
+        "Update a building (BUILDING_ADMIN can change name, photos and floors of their assigned building)",
         {
           "200": successResponse("Building updated", schemaRef("Building")),
           "400": errorResponse("Request validation failed"),
@@ -973,6 +981,8 @@ export const openApiSpec: JsonObject = {
         type: "object",
         required: ["code", "name"],
         properties: {
+          photos: schemaRef("PhotoChanges"),
+          floors: { type: "array", items: { type: "string" } },
           code: {
             type: "string",
             minLength: 1,
@@ -990,10 +1000,20 @@ export const openApiSpec: JsonObject = {
           },
         },
       },
+      PhotoChanges: {
+        type: "array",
+        items: { type: "object", required: ["floor", "data"], properties: {
+          floor: { type: "string", description: "Empty for building cover" },
+          data: { type: "string", nullable: true, description: "WebP data URL or null to reset" },
+        } },
+      },
       UpdateBuildingInput: {
         type: "object",
         minProperties: 1,
         properties: {
+          expectedUpdatedAt: { type: "string", format: "date-time" },
+          photos: schemaRef("PhotoChanges"),
+          removedFloors: { type: "array", items: { type: "string" } },
           floors: {
             type: "array", minItems: 1, uniqueItems: true,
             items: { type: "string", minLength: 1, maxLength: 100 },

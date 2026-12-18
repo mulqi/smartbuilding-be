@@ -1,6 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
-import { Role, type DeviceState, type TriggerSource } from "@prisma/client";
+import { Role, type Building, type DeviceState, type TriggerSource } from "@prisma/client";
 import { env } from "../config/env";
 import {
   getActivePrincipal,
@@ -8,9 +8,9 @@ import {
   type AuthenticatedUser,
 } from "../modules/auth/auth.service";
 
-interface BuildingFloorsEvent {
+interface BuildingUpdatedEvent {
   buildingId: string;
-  floors: string[];
+  building: Building;
 }
 
 export interface DeviceUpdatedEvent {
@@ -54,7 +54,7 @@ export interface ScheduleTriggeredEvent {
 interface ClientToServerEvents {}
 
 interface ServerToClientEvents {
-  "building:floors": (payload: BuildingFloorsEvent) => void;
+  "building:updated": (payload: BuildingUpdatedEvent) => void;
   "device:updated": (payload: DeviceUpdatedEvent) => void;
   "node:status": (payload: NodeStatusEvent) => void;
   "telemetry:updated": (payload: TelemetryUpdatedEvent) => void;
@@ -133,9 +133,9 @@ export function disconnectUserSockets(userId: string): void {
   socketServer?.in(userRoom(userId)).disconnectSockets(true);
 }
 
-export function emitBuildingFloors(payload: BuildingFloorsEvent): void {
+export function emitBuildingUpdated(payload: BuildingUpdatedEvent): void {
   socketServer?.to(superAdminRoom).to(buildingRoom(payload.buildingId))
-    .emit("building:floors", payload);
+    .emit("building:updated", payload);
 }
 
 export function emitDeviceUpdated(payload: DeviceUpdatedEvent): void {

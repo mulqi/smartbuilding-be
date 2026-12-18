@@ -10,6 +10,7 @@ import {
 } from "./building.schema";
 import {
   getBuildings,
+  getPhotos,
   getOverview,
   health,
   patchBuilding,
@@ -22,6 +23,11 @@ export const buildingRoutes = Router();
 buildingRoutes.get("/health", health);
 buildingRoutes.use("/buildings", authenticate);
 buildingRoutes.get("/buildings", getBuildings);
+buildingRoutes.get(
+  "/buildings/:id/photos",
+  validateRequest({ params: buildingIdPathParamsSchema }),
+  getPhotos,
+);
 buildingRoutes.post(
   "/buildings",
   requireRole(Role.SUPER_ADMIN),

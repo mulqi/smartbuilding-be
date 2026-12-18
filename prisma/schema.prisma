@@ -50,6 +50,16 @@ model Building {
   nodes     ControllerNode[]
   devices   Device[]
   users     User[]
+  photos    BuildingPhoto[]
+}
+
+model BuildingPhoto {
+  buildingId String
+  floor      String   @db.VarChar(100)
+  image      Bytes
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  @@id([buildingId, floor])
 }
 
 model User {

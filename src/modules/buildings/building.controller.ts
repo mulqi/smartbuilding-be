@@ -14,6 +14,7 @@ import {
   createBuilding,
   deleteBuilding,
   getBuildingOverview,
+  listBuildingPhotos,
   listBuildings,
   updateBuilding,
 } from "./building.service";
@@ -35,6 +36,12 @@ export async function health(_request: Request, response: Response): Promise<voi
 
 export async function getBuildings(request: Request, response: Response): Promise<void> {
   sendSuccess(response, await listBuildings(getAuthenticatedUser(request)));
+}
+
+export async function getPhotos(request: Request, response: Response): Promise<void> {
+  const { id } = getValidated<{ id: string }>(response, "params");
+  response.set("Cache-Control", "private, no-store");
+  sendSuccess(response, await listBuildingPhotos(id, getAuthenticatedUser(request), request.query.cover === "1"));
 }
 
 export async function postBuilding(_request: Request, response: Response): Promise<void> {
