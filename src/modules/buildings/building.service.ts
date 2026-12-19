@@ -1,3 +1,5 @@
+import { snapshot } from "../telemetry/meter";
+import { deviceDto } from "../devices/device.dto";
 import { Role } from "@prisma/client";
 import { AppError } from "../../middlewares/errorHandler";
 import { emitBuildingUpdated } from "../../realtime/socket";
@@ -104,12 +106,12 @@ export async function getBuildingOverview(buildingId: string, user: Authenticate
   const building = await prisma.building.findUnique({
     where: { id: buildingId },
     include: {
-      nodes: { select: { id: true, isOnline: true } },
+      nodes: { include: { meter: true } },
       devices: {
         orderBy: [{ floor: "asc" }, { name: "asc" }],
         include: {
           node: {
-            select: { id: true, name: true, hardwareUid: true, isOnline: true },
+            select: { id: true, name: true, hardwareUid: true, isOnline: true, totalPorts: true },
           },
         },
       },
@@ -118,31 +120,19 @@ export async function getBuildingOverview(buildingId: string, user: Authenticate
 
   if (!building) return null;
 
-  const devicesByFloor = new Map<string, typeof building.devices>();
-  for (const device of building.devices) {
-    const floorDevices = devicesByFloor.get(device.floor) ?? [];
-    floorDevices.push(device);
-    devicesByFloor.set(device.floor, floorDevices);
-  }
-
+  const { meters, ...power } = snapshot(buildingId, building.nodes);
+  const devices = building.devices.map(deviceDto);
   return {
     ...building,
+    devices, meters,
+    nodes: building.nodes.map(({ meter, ...node }) => ({
+      ...node, meter: meters.find((m) => m.nodeId === node.id) ?? null,
+    })),
     summary: {
       totalDevices: building.devices.length,
-      activeDevices: building.devices.filter((device) => device.state === "ON").length,
+      activeDevices: building.devices.filter((device) => device.reportedState === true).length,
       onlineNodes: building.nodes.filter((node) => node.isOnline).length,
-      totalCurrentWatts: building.devices.reduce((total, device) => total + device.currentWatt, 0),
+      ...power,
     },
-    floors: [...devicesByFloor.entries()]
-      .sort(([firstFloor, firstDevices], [secondFloor, secondDevices]) => {
-        const floorNumberDifference =
-          (firstDevices[0]?.floorNumber ?? 0) - (secondDevices[0]?.floorNumber ?? 0);
-        return floorNumberDifference || firstFloor.localeCompare(secondFloor);
-      })
-      .map(([floor, devices]) => ({
-        floor,
-        floorNumber: devices[0]?.floorNumber ?? 0,
-        devices,
-      })),
   };
 }

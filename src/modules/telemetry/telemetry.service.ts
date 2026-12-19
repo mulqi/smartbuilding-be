@@ -1,117 +1,107 @@
+import type { Device, PowerMeter } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { assertBuildingAccess } from "../../middlewares/auth";
-import { emitTelemetryUpdated } from "../../realtime/socket";
+import { AppError } from "../../middlewares/errorHandler";
+import { emitMeterUpdated, emitTelemetryUpdated } from "../../realtime/socket";
 import type { AuthenticatedUser } from "../auth/auth.service";
+import { STALE_MS, wattFields } from "../devices/device.dto";
+import { allocate, historySlots, SLOT_MS, slotOf, snapshot } from "./meter";
+import { accumulate, hourlySummary } from "./energy";
+import type { MeterInput } from "./telemetry.schema";
 
-export async function getTelemetrySummary(
-  buildingId: string,
-  hours: number,
-  user: AuthenticatedUser,
-) {
+export async function getTelemetrySummary(buildingId: string, hours: number, user: AuthenticatedUser) {
   assertBuildingAccess(user, buildingId);
-  const since = new Date(Date.now() - hours * 60 * 60 * 1000);
-  const buckets = await prisma.hourlyEnergyLog.groupBy({
-    by: ["recordedHour"],
-    where: {
-      recordedHour: { gte: since },
-      device: { buildingId },
-    },
-    orderBy: { recordedHour: "asc" },
-    _sum: { energyWh: true },
-    _avg: { avgWatt: true },
-  });
-
-  return buckets.map((bucket) => {
-    const energyWh = bucket._sum.energyWh ?? 0;
-    return {
-      recordedHour: bucket.recordedHour,
-      energyWh,
-      kWh: energyWh / 1000,
-      avgWatt: bucket._avg.avgWatt ?? 0,
-    };
-  });
+  return hourlySummary(prisma, buildingId, hours);
 }
 
-export async function getActivityLogs(
-  buildingId: string,
-  limit: number,
-  user: AuthenticatedUser,
-) {
+export async function getActivityLogs(buildingId: string, limit: number, user: AuthenticatedUser) {
   assertBuildingAccess(user, buildingId);
   return prisma.activityLog.findMany({
     where: { device: { buildingId } },
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: {
-      device: { select: { id: true, name: true, floorNumber: true, roomZone: true } },
-    },
+    orderBy: { createdAt: "desc" }, take: limit,
+    include: { device: { select: { id: true, name: true, floor: true, roomZone: true } } },
   });
 }
 
-export async function recordTelemetry(
-  buildingCode: string,
-  hardwareUid: string,
-  channels: Array<{ ch: number; watt: number }>,
-): Promise<boolean> {
-  const node = await prisma.controllerNode.findFirst({
-    where: { hardwareUid, building: { code: buildingCode } },
+export async function getTelemetryHistory(
+  buildingId: string, range: "15m" | "1h", nodeId: string | undefined, user: AuthenticatedUser,
+) {
+  assertBuildingAccess(user, buildingId);
+  const nodes = await prisma.controllerNode.findMany({
+    where: { buildingId, ...(nodeId ? { id: nodeId } : {}) }, select: { id: true },
   });
-  if (!node) return false;
+  if (nodeId && !nodes.length) throw new AppError("Node not found", 404, "NODE_NOT_FOUND");
+  const now = Date.now();
+  const size = range === "15m" ? 90 : 360;
+  const rows = await prisma.meterReading.findMany({
+    where: { nodeId: { in: nodes.map((n) => n.id) },
+      slot: { gte: new Date(slotOf(now) - (size - 1) * SLOT_MS) } },
+  });
+  return historySlots(rows, nodes.length, size, now);
+}
 
-  const now = new Date();
-  const recordedHour = new Date(now);
-  recordedHour.setUTCMinutes(0, 0, 0);
-
-  for (const sample of channels) {
-    const device = await prisma.device.findUnique({
-      where: { nodeId_channel: { nodeId: node.id, channel: sample.ch } },
-    });
-    if (!device) {
-      console.warn(`Ignoring telemetry for unknown channel ${sample.ch} on node ${hardwareUid}`);
-      continue;
-    }
-
-    const existing = await prisma.hourlyEnergyLog.findUnique({
-      where: { deviceId_recordedHour: { deviceId: device.id, recordedHour } },
-    });
-    const sampleCount = existing?.sampleCount ?? 0;
-    const averageWatt = existing
-      ? (existing.avgWatt * sampleCount + sample.watt) / (sampleCount + 1)
-      : sample.watt;
-
-    await prisma.$transaction([
-      prisma.device.update({
-        where: { id: device.id },
-        data: { currentWatt: sample.watt },
-      }),
-      prisma.hourlyEnergyLog.upsert({
-        where: { deviceId_recordedHour: { deviceId: device.id, recordedHour } },
-        create: {
-          deviceId: device.id,
-          recordedHour,
-          sampleCount: 1,
-          avgWatt: sample.watt,
-          energyWh: sample.watt / 60,
-        },
-        update: {
-          sampleCount: { increment: 1 },
-          avgWatt: averageWatt,
-          energyWh: { increment: sample.watt / 60 },
-        },
-      }),
-    ]);
-
-    const total = await prisma.device.aggregate({
-      where: { buildingId: node.buildingId },
-      _sum: { currentWatt: true },
-    });
+export async function broadcastMeter(buildingId: string, meter: PowerMeter, devices: Device[]) {
+  const nodes = await prisma.controllerNode.findMany({
+    where: { buildingId }, select: { id: true, isOnline: true, meter: true },
+  });
+  const online = nodes.some((n) => n.id === meter.nodeId && n.isOnline);
+  const { meters, totalCurrentWatts, ...flags } = snapshot(buildingId, nodes);
+  const event = meters.find((m) => m.nodeId === meter.nodeId);
+  if (!event || event.sampledAt !== meter.sampledAt.toISOString()) return;
+  emitMeterUpdated(event);
+  for (const device of devices) {
     emitTelemetryUpdated({
-      buildingId: node.buildingId,
-      floorNumber: device.floorNumber,
-      deviceId: device.id,
-      currentWatt: sample.watt,
-      totalBuildingWatt: total._sum.currentWatt ?? 0,
+      buildingId, floor: device.floor, deviceId: device.id, ...wattFields(device, online && !event.stale),
+      ...flags, totalBuildingWatt: totalCurrentWatts, sampledAt: meter.sampledAt.toISOString(),
     });
   }
+}
+
+export async function recordTelemetry(buildingCode: string, hardwareUid: string, input: MeterInput) {
+  const node = await prisma.controllerNode.findFirst({
+    where: { hardwareUid, building: { code: buildingCode } }, include: { building: true },
+  });
+  if (!node) return false;
+  const nodeId = node.id;
+  const sampledAt = new Date(input.timestamp);
+  if (+sampledAt > Date.now() + 5000) return false;
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "ControllerNode" WHERE id = ${nodeId} FOR UPDATE`;
+    const previous = await tx.powerMeter.findUnique({ where: { nodeId } });
+    if (previous && previous.sampledAt >= sampledAt) return;
+    const sample = {
+      sampledAt, watts: input.powerW, current: input.currentA, voltage: input.voltageV,
+      frequency: input.frequencyHz, powerFactor: input.powerFactor,
+      overPowerAlarm: input.overPowerAlarm ?? previous?.overPowerAlarm ?? null,
+      stale: Date.now() - +sampledAt > STALE_MS,
+    };
+    const data = { ...sample, ...(input.energyWh === null ? {} : { energyWh: input.energyWh, energyAt: sampledAt }) };
+    const meter = await tx.powerMeter.upsert({ where: { nodeId }, create: { nodeId, ...data }, update: data });
+    const slot = new Date(slotOf(+sampledAt));
+    await tx.meterReading.upsert({
+      where: { nodeId_slot: { nodeId, slot } }, create: { nodeId, slot, ...sample }, update: sample,
+    });
+    if (previous) await accumulate(tx, previous, meter, node.building.timezone);
+    const devices = await tx.device.findMany({ where: { nodeId } });
+    const allocations = allocate(devices, meter);
+    const updated = await Promise.all(devices.map((device, i) => tx.device.update({
+      where: { id: device.id }, data: allocations[i]!,
+    })));
+    return { meter, updated };
+  });
+  if (result) await broadcastMeter(node.buildingId, result.meter, result.updated);
   return true;
+}
+
+export async function expireMeters() {
+  const expired = await prisma.powerMeter.updateManyAndReturn({
+    where: { stale: false, sampledAt: { lt: new Date(Date.now() - STALE_MS) } },
+    data: { stale: true },
+  });
+  for (const meter of expired) {
+    const node = await prisma.controllerNode.findUnique({
+      where: { id: meter.nodeId }, include: { devices: true },
+    });
+    if (node) await broadcastMeter(node.buildingId, meter, node.devices);
+  }
 }

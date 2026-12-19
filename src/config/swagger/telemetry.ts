@@ -6,6 +6,17 @@ import {
 } from "./helpers";
 
 export const paths = {
+  "/telemetry/history": {
+    get: operation(
+      "Telemetry", "Get ten-second slots including missing samples",
+      successOrFailure({ type: "array", items: schemaRef("TelemetryPoint") }, "Meter history"),
+      [
+        queryParameter("buildingId", "Building ID", { type: "string" }, true),
+        queryParameter("range", "History window", { type: "string", enum: ["15m", "1h"] }, true),
+        queryParameter("nodeId", "Filter by controller ID", { type: "string" }),
+      ],
+    ),
+  },
   "/telemetry/summary": {
     get: operation(
       "Telemetry",
@@ -66,7 +77,31 @@ export const paths = {
   },
 };
 
+const metric = { type: "number", nullable: true };
+const measurements = {
+  watts: metric, voltage: metric, current: metric, frequency: metric, powerFactor: metric,
+  partial: { type: "boolean" }, stale: { type: "boolean" },
+  alarms: { type: "array", items: { type: "string", enum: ["OVER_POWER"] } },
+};
+
 export const schemas = {
+  MeterUpdatedEvent: {
+    type: "object",
+    required: ["buildingId", "nodeId", "sampledAt", "powerAvailable", ...Object.keys(measurements)],
+    properties: {
+      ...measurements, buildingId: { type: "string" }, nodeId: { type: "string" },
+      sampledAt: { type: "string", format: "date-time" }, powerAvailable: { type: "boolean" },
+    },
+  },
+  TelemetryPoint: {
+    type: "object",
+    required: ["timestamp", ...Object.keys(measurements)],
+    properties: {
+      ...measurements, timestamp: { type: "integer", format: "int64", nullable: true, description: "Unix ms" },
+      recordedAt: { type: "string", format: "date-time", nullable: true },
+      powerW: metric, voltageV: metric, currentA: metric, frequencyHz: metric,
+    },
+  },
   ActivityLogWithDevice: {
     type: "object",
     required: ["id", "deviceId", "state", "source", "note", "createdAt", "device"],
@@ -79,11 +114,11 @@ export const schemas = {
       createdAt: { type: "string", format: "date-time" },
       device: {
         type: "object",
-        required: ["id", "name", "floorNumber", "roomZone"],
+        required: ["id", "name", "floor", "roomZone"],
         properties: {
           id: { type: "string" },
           name: { type: "string" },
-          floorNumber: { type: "integer" },
+          floor: { type: "string" },
           roomZone: { type: "string" },
         },
       },
@@ -94,9 +129,9 @@ export const schemas = {
     required: ["recordedHour", "energyWh", "kWh", "avgWatt"],
     properties: {
       recordedHour: { type: "string", format: "date-time" },
-      energyWh: { type: "number", minimum: 0 },
-      kWh: { type: "number", minimum: 0 },
-      avgWatt: { type: "number", minimum: 0 },
+      energyWh: metric,
+      kWh: metric,
+      avgWatt: metric, avgCurrentA: metric, partial: { type: "boolean" },
     },
   },
 };

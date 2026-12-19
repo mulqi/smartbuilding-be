@@ -117,9 +117,10 @@ export const paths = {
   "/devices/{id}/toggle": {
     post: operation(
       "Devices",
-      "Persist device state, then publish an MQTT command",
+      "Publish a relay target with a 5-second acknowledgement deadline",
       {
-        "200": successResponse("Device state command result", schemaRef("ToggleResult")),
+        "409": errorResponse("Controller offline or command pending"),
+        "200": successResponse("Device state command result", schemaRef("CommandResult")),
         "400": errorResponse("Request validation failed"),
         "401": errorResponse("Authentication required"),
         "403": errorResponse("User is not assigned to the device's building"),
@@ -131,9 +132,10 @@ export const paths = {
     ),
     patch: operation(
       "Devices",
-      "Persist device state, then publish an MQTT command",
+      "Publish a relay target with a 5-second acknowledgement deadline",
       {
-        "200": successResponse("Device state command result", schemaRef("ToggleResult")),
+        "409": errorResponse("Controller offline or command pending"),
+        "200": successResponse("Device state command result", schemaRef("CommandResult")),
         "400": errorResponse("Request validation failed"),
         "401": errorResponse("Authentication required"),
         "403": errorResponse("User is not assigned to the device's building"),
@@ -147,11 +149,11 @@ export const paths = {
   "/devices/bulk-toggle": {
     post: operation(
       "Devices",
-      "Persist state for multiple devices and report MQTT publication per device",
+      "Send one correlated command per device",
       {
         "200": successResponse("Bulk device state command results", {
           type: "array",
-          items: schemaRef("ToggleResult"),
+          items: schemaRef("CommandResult"),
         }),
         "400": errorResponse("Request validation failed"),
         "401": errorResponse("Authentication required"),
@@ -165,6 +167,16 @@ export const paths = {
       }),
     ),
   },
+};
+
+const commandFields = {
+  targetState: { type: "boolean" },
+  reportedState: { type: "boolean", nullable: true },
+  correlationId: { type: "string", format: "uuid", nullable: true },
+  commandStatus: { type: "string", enum: ["idle", "pending", "acked", "failed", "timeout"] },
+  reportSource: { type: "string", enum: ["mqtt", "rest", "polling", "unknown"] },
+  lastCommandAt: { type: "string", format: "date-time", nullable: true },
+  lastReportedAt: { type: "string", format: "date-time", nullable: true },
 };
 
 export const schemas = {
@@ -191,7 +203,8 @@ export const schemas = {
       "category",
       "state",
       "ratedWatt",
-      "currentWatt",
+      ...Object.keys(commandFields),
+      "currentWatt", "learnedWatt", "wattSource", "wattAt", "wattAvailable",
       "lastToggledAt",
       "createdAt",
       "updatedAt",
@@ -208,7 +221,13 @@ export const schemas = {
       category: schemaRef("DeviceCategory"),
       state: schemaRef("DeviceState"),
       ratedWatt: { type: "number", minimum: 0 },
-      currentWatt: { type: "number", minimum: 0 },
+      ...commandFields,
+      errorMessage: { type: "string" },
+      currentWatt: { type: "number", minimum: 0, nullable: true },
+      learnedWatt: { type: "number", nullable: true },
+      wattSource: { type: "string", enum: ["learned", "rated", "measured", "none"] },
+      wattAt: { type: "string", format: "date-time", nullable: true },
+      wattAvailable: { type: "boolean" },
       lastToggledAt: { type: "string", format: "date-time", nullable: true },
       createdAt: { type: "string", format: "date-time" },
       updatedAt: { type: "string", format: "date-time" },
@@ -216,12 +235,13 @@ export const schemas = {
   },
   DeviceNode: {
     type: "object",
-    required: ["id", "name", "hardwareUid", "isOnline"],
+    required: ["id", "name", "hardwareUid", "isOnline", "totalPorts"],
     properties: {
       id: { type: "string" },
       name: { type: "string" },
       hardwareUid: { type: "string" },
       isOnline: { type: "boolean" },
+      totalPorts: { type: "integer" },
     },
   },
   DeviceWithNode: {
@@ -275,21 +295,18 @@ export const schemas = {
     required: ["state"],
     properties: { state: schemaRef("DeviceState") },
   },
-  ToggleResult: {
+  CommandResult: {
     type: "object",
-    required: ["id", "state", "commandPublished"],
+    required: ["id", "deviceId", "ok", "state", "commandPublished", ...Object.keys(commandFields)],
     properties: {
       id: { type: "string" },
       state: schemaRef("DeviceState"),
       commandPublished: { type: "boolean" },
-      commandError: {
-        type: "object",
-        required: ["code", "message"],
-        properties: {
-          code: { type: "string" },
-          message: { type: "string" },
-        },
-      },
+      ...commandFields,
+      deviceId: { type: "string" },
+      ok: { type: "boolean" },
+      commandError: { type: "string" },
+      errorMessage: { type: "string" },
     },
   },
   BulkToggleDevicesInput: {

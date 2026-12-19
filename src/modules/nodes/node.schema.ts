@@ -21,7 +21,7 @@ export const createNodeBodySchema = z
 		name: z.string().trim().min(1).max(100),
 		floor: z.string().trim().min(1).max(100).optional(),
 		floorNumber: z.number().int().min(-50).max(32767).optional(),
-		totalPorts: z.number().int().min(1).max(32).default(4),
+		totalPorts: z.number().int().min(1).max(32).default(16),
 	})
 	.refine(
 		(input) => input.floor !== undefined || input.floorNumber !== undefined,

@@ -1,3 +1,4 @@
+import { meterEvent } from "../telemetry/meter";
 import { prisma } from "../../config/prisma";
 import { assertBuildingAccess, getBuildingScope } from "../../middlewares/auth";
 import { AppError } from "../../middlewares/errorHandler";
@@ -20,14 +21,11 @@ export async function listNodes(
 			...getBuildingScope(user),
 		},
 		orderBy: [{ floorNumber: "asc" }, { name: "asc" }],
-		include: { _count: { select: { devices: true } } },
+		include: { meter: true, _count: { select: { devices: true } } },
 	});
 	return nodes.map((node) => ({
 		...node,
-		online: node.isOnline,
-		ip: node.ipAddress,
-		rssi: node.wifiRssi,
-		lastSeen: node.lastSeenAt,
+		meter: node.meter ? meterEvent(node.buildingId, node.id, node.meter, node.isOnline) : null,
 	}));
 }
 
@@ -162,7 +160,6 @@ export async function updateNodeStatus(input: {
 	online: boolean;
 	ipAddress?: string;
 	wifiRssi?: number;
-	totalPorts?: number;
 }) {
 	const node = await prisma.controllerNode.findFirst({
 		where: {
@@ -172,17 +169,21 @@ export async function updateNodeStatus(input: {
 	});
 	if (!node) return null;
 
-	const updated = await prisma.controllerNode.update({
-		where: { id: node.id },
-		data: {
-			isOnline: input.online,
-			lastSeenAt: new Date(),
-			...(input.ipAddress === undefined ? {} : { ipAddress: input.ipAddress }),
-			...(input.wifiRssi === undefined ? {} : { wifiRssi: input.wifiRssi }),
-			...(input.totalPorts === undefined
-				? {}
-				: { totalPorts: input.totalPorts }),
-		},
+	return prisma.$transaction(async (tx) => {
+		if (!input.online) {
+			await tx.$queryRaw`SELECT id FROM "ControllerNode" WHERE id = ${node.id} FOR UPDATE`;
+			await tx.powerMeter.updateMany({ where: { nodeId: node.id }, data: { stale: true } });
+			await tx.device.updateMany({ where: { nodeId: node.id }, data: { currentWatt: null, wattSource: "none" } });
+		}
+		return tx.controllerNode.update({
+			include: { meter: true, devices: true },
+			where: { id: node.id },
+			data: {
+				isOnline: input.online,
+				...(input.online ? { lastSeenAt: new Date() } : {}),
+				...(input.ipAddress === undefined ? {} : { ipAddress: input.ipAddress }),
+				...(input.wifiRssi === undefined ? {} : { wifiRssi: input.wifiRssi }),
+			},
+		});
 	});
-	return updated;
 }

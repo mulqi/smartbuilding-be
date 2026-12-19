@@ -120,11 +120,12 @@ export const schemas = {
   },
   ScheduleDevice: {
     type: "object",
-    required: ["id", "name", "floorNumber", "roomZone", "category", "state"],
+    required: ["id", "name", "floor", "floorNumber", "roomZone", "category", "state"],
     properties: {
       id: { type: "string" },
       name: { type: "string" },
       floorNumber: { type: "integer" },
+      floor: { type: "string" },
       roomZone: { type: "string" },
       category: schemaRef("DeviceCategory"),
       state: schemaRef("DeviceState"),

@@ -73,8 +73,10 @@ async function evaluateSchedules(): Promise<void> {
     if (claimed.count === 0) continue;
 
     try {
-      await toggleDevice(schedule.deviceId, schedule.actionState, "SCHEDULE");
+      const result = await toggleDevice(schedule.deviceId, schedule.actionState, "SCHEDULE");
+      if (!result.commandPublished) continue;
       emitScheduleTriggered({
+        correlationId: result.correlationId,
         scheduleId: schedule.id,
         deviceId: schedule.deviceId,
         buildingId: schedule.device.buildingId,

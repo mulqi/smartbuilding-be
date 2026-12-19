@@ -1,6 +1,8 @@
+import type { deviceDto, wattFields } from "../modules/devices/device.dto";
+import type { meterEvent } from "../modules/telemetry/meter";
 import type { Server as HttpServer } from "node:http";
 import { Server } from "socket.io";
-import { Role, type Building, type DeviceState, type TriggerSource } from "@prisma/client";
+import { Role, type Building, type DeviceState } from "@prisma/client";
 import { env } from "../config/env";
 import {
   getActivePrincipal,
@@ -13,17 +15,17 @@ interface BuildingUpdatedEvent {
   building: Building;
 }
 
-export interface DeviceUpdatedEvent {
+export type DeviceUpdatedEvent = Omit<ReturnType<typeof deviceDto>, "id"> & {
   deviceId: string;
-  buildingId: string;
-  floorNumber: number;
-  state: DeviceState;
-  currentWatt: number;
-  lastToggledAt: Date | null;
-  source: TriggerSource;
-}
+  source: string;
+};
+
+export type MeterUpdatedEvent = ReturnType<typeof meterEvent>;
 
 export interface NodeStatusEvent {
+  id: string;
+  floor: string;
+  totalPorts: number;
   nodeId: string;
   hardwareUid: string;
   buildingId: string;
@@ -34,16 +36,21 @@ export interface NodeStatusEvent {
   lastSeenAt: Date | null;
 }
 
-export interface TelemetryUpdatedEvent {
+export type TelemetryUpdatedEvent = ReturnType<typeof wattFields> & {
   buildingId: string;
-  floorNumber: number;
+  floor: string;
   deviceId: string;
-  currentWatt: number;
-  totalBuildingWatt: number;
-}
+  totalBuildingWatt: number | null;
+  totalBuildingCurrentA: number | null;
+  powerAvailable: boolean;
+  partial: boolean;
+  stale: boolean;
+  sampledAt: string;
+};
 
 export interface ScheduleTriggeredEvent {
   scheduleId: string;
+  correlationId: string | null;
   deviceId: string;
   buildingId: string;
   deviceName: string;
@@ -54,6 +61,7 @@ export interface ScheduleTriggeredEvent {
 interface ClientToServerEvents {}
 
 interface ServerToClientEvents {
+  "meter:updated": (payload: MeterUpdatedEvent) => void;
   "building:updated": (payload: BuildingUpdatedEvent) => void;
   "device:updated": (payload: DeviceUpdatedEvent) => void;
   "node:status": (payload: NodeStatusEvent) => void;
@@ -175,4 +183,8 @@ function getHandshakeToken(authToken: unknown, authorization: string | string[] 
   const [scheme, token, ...extra] = authorization.trim().split(/\s+/);
   if (scheme?.toLowerCase() !== "bearer" || !token || extra.length > 0) return null;
   return token;
+}
+
+export function emitMeterUpdated(payload: MeterUpdatedEvent): void {
+  getSocketServer().to(superAdminRoom).to(buildingRoom(payload.buildingId)).emit("meter:updated", payload);
 }

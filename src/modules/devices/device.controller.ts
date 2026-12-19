@@ -45,7 +45,7 @@ export async function patchDeviceToggle(request: Request, response: Response): P
     "DASHBOARD",
     getAuthenticatedUser(request),
   );
-  sendSuccess(response, { id: params.id, state: input.state, ...command });
+  sendSuccess(response, command);
 }
 
 export async function postBulkDeviceToggle(request: Request, response: Response): Promise<void> {

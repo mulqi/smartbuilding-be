@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { authenticate } from "../../middlewares/auth";
 import { validateRequest } from "../../middlewares/validate";
-import { getLogs, getSummary } from "./telemetry.controller";
-import { activityLogsQuerySchema, telemetrySummaryQuerySchema } from "./telemetry.schema";
+import { getHistory, getLogs, getSummary } from "./telemetry.controller";
+import { historyQuerySchema, activityLogsQuerySchema, telemetrySummaryQuerySchema } from "./telemetry.schema";
 
 export const telemetryRoutes = Router();
 
 telemetryRoutes.use(authenticate);
+telemetryRoutes.get("/history", validateRequest({ query: historyQuerySchema }), getHistory);
 telemetryRoutes.get(
   "/summary",
   validateRequest({ query: telemetrySummaryQuerySchema }),

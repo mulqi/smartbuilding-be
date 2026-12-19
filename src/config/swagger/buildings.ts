@@ -245,9 +245,10 @@ export const schemas = {
   },
   OverviewNode: {
     type: "object",
-    required: ["id", "isOnline"],
+    required: ["id", "isOnline", "totalPorts"],
     properties: {
       id: { type: "string" },
+      totalPorts: { type: "integer" },
       isOnline: { type: "boolean" },
     },
   },
@@ -258,16 +259,9 @@ export const schemas = {
       totalDevices: { type: "integer", minimum: 0 },
       activeDevices: { type: "integer", minimum: 0 },
       onlineNodes: { type: "integer", minimum: 0 },
-      totalCurrentWatts: { type: "number", minimum: 0 },
-    },
-  },
-  FloorDeviceGroup: {
-    type: "object",
-    required: ["floor", "floorNumber", "devices"],
-    properties: {
-      floor: { type: "string", minLength: 1 },
-      floorNumber: { type: "integer", minimum: 0 },
-      devices: { type: "array", items: schemaRef("DeviceWithNode") },
+      totalCurrentWatts: { type: "number", minimum: 0, nullable: true },
+      totalBuildingCurrentA: { type: "number", nullable: true },
+      partial: { type: "boolean" }, stale: { type: "boolean" }, powerAvailable: { type: "boolean" },
     },
   },
   BuildingOverview: {
@@ -280,7 +274,7 @@ export const schemas = {
           nodes: { type: "array", items: schemaRef("OverviewNode") },
           devices: { type: "array", items: schemaRef("DeviceWithNode") },
           summary: schemaRef("BuildingSummary"),
-          floors: { type: "array", items: schemaRef("FloorDeviceGroup") },
+          meters: { type: "array", items: schemaRef("MeterUpdatedEvent") },
         },
       },
     ],

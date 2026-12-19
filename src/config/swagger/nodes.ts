@@ -45,7 +45,7 @@ export const paths = {
         hardwareUid: "GV-ESP32-0004",
         name: "Fourth Floor Controller",
         floorNumber: 4,
-        totalPorts: 4,
+        totalPorts: 16,
       }),
     ),
   },
@@ -105,7 +105,7 @@ export const schemas = {
       "buildingId",
       "hardwareUid",
       "name",
-      "floorNumber",
+      "floor", "floorNumber",
       "totalPorts",
       "isOnline",
       "ipAddress",
@@ -119,6 +119,7 @@ export const schemas = {
       buildingId: { type: "string" },
       hardwareUid: { type: "string", maxLength: 64 },
       name: { type: "string", maxLength: 100 },
+      floor: { type: "string" },
       floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
       totalPorts: { type: "integer", minimum: 1, maximum: 32 },
       isOnline: { type: "boolean" },
@@ -136,6 +137,7 @@ export const schemas = {
         type: "object",
         required: ["_count"],
         properties: {
+          meter: { nullable: true, allOf: [schemaRef("MeterUpdatedEvent")] },
           _count: {
             type: "object",
             required: ["devices"],
@@ -147,7 +149,8 @@ export const schemas = {
   },
   CreateNodeInput: {
     type: "object",
-    required: ["buildingId", "hardwareUid", "name", "floorNumber"],
+    required: ["buildingId", "hardwareUid", "name"],
+    anyOf: [{ required: ["floor"] }, { required: ["floorNumber"] }],
     properties: {
       buildingId: { type: "string", minLength: 1 },
       hardwareUid: {
@@ -157,14 +160,16 @@ export const schemas = {
         pattern: "^[A-Za-z0-9._:-]+$",
       },
       name: { type: "string", minLength: 1, maxLength: 100 },
+      floor: { type: "string" },
       floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
-      totalPorts: { type: "integer", minimum: 1, maximum: 32, default: 4 },
+      totalPorts: { type: "integer", minimum: 1, maximum: 32, default: 16 },
     },
   },
   UpdateNodeInput: {
     type: "object",
     minProperties: 1,
     properties: {
+      floor: { type: "string" },
       floorNumber: { type: "integer", minimum: 0, maximum: 32767 },
       totalPorts: { type: "integer", minimum: 1, maximum: 32 },
     },

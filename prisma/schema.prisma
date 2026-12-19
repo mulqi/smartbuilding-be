@@ -96,50 +96,63 @@ model AuthAuditLog {
 }
 
 model ControllerNode {
-  id           String    @id @default(cuid())
-  buildingId   String
-  hardwareUid  String    @unique @db.VarChar(64)
-  name         String    @db.VarChar(100)
-  floorNumber  Int       @db.SmallInt
-  floor        String    @default("Floor 1") @db.VarChar(100)
-  totalPorts   Int       @default(4)
-  isOnline     Boolean   @default(false)
-  ipAddress    String?   @db.VarChar(45)
-  wifiRssi     Int?      @db.SmallInt
-  lastSeenAt   DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id          String    @id @default(cuid())
+  buildingId  String
+  hardwareUid String    @unique @db.VarChar(64)
+  name        String    @db.VarChar(100)
+  floorNumber Int       @db.SmallInt
+  floor       String    @default("Floor 1") @db.VarChar(100)
+  totalPorts  Int       @default(16)
+  isOnline    Boolean   @default(false)
+  ipAddress   String?   @db.VarChar(45)
+  wifiRssi    Int?      @db.SmallInt
+  lastSeenAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
-  building     Building  @relation(fields: [buildingId], references: [id], onDelete: Cascade)
-  devices      Device[]
+  building Building    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  devices  Device[]
+  meter    PowerMeter?
 
   @@index([buildingId, floorNumber])
 }
 
 model Device {
-  id            String            @id @default(cuid())
-  buildingId    String
-  nodeId        String
-  channel       Int               @db.SmallInt
-  name          String            @db.VarChar(100)
-  roomZone      String            @db.VarChar(80)
-  floorNumber   Int               @db.SmallInt
-  floor         String            @default("Floor 1") @db.VarChar(100)
-  category      DeviceCategory    @default(LIGHTING)
-  state         DeviceState       @default(OFF)
-  ratedWatt     Float             @default(0)
-  currentWatt   Float             @default(0)
-  lastToggledAt DateTime?
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id             String         @id @default(cuid())
+  buildingId     String
+  nodeId         String
+  channel        Int            @db.SmallInt
+  name           String         @db.VarChar(100)
+  roomZone       String         @db.VarChar(80)
+  floorNumber    Int            @db.SmallInt
+  floor          String         @default("Floor 1") @db.VarChar(100)
+  category       DeviceCategory @default(LIGHTING)
+  state          DeviceState    @default(OFF)
+  ratedWatt      Float          @default(0)
+  currentWatt    Float?
+  learnedWatt    Float?
+  wattSource     WattSource     @default(none)
+  wattAt         DateTime?
+  reportedState  Boolean?
+  commandStatus  CommandStatus  @default(idle)
+  reportSource   ReportSource   @default(unknown)
+  correlationId  String?        @unique
+  lastCommandAt  DateTime?
+  lastReportedAt DateTime?
+  errorMessage   String?
+  commandSource  TriggerSource?
+  lastToggledAt  DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
-  building      Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
-  node          ControllerNode    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
-  schedules     Schedule[]
-  activityLogs  ActivityLog[]
-  energyLogs    HourlyEnergyLog[]
+  building     Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  node         ControllerNode    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  schedules    Schedule[]
+  activityLogs ActivityLog[]
+  energyLogs   HourlyEnergyLog[]
 
   @@unique([nodeId, channel])
+  @@index([commandStatus, lastCommandAt])
   @@index([buildingId, floorNumber])
 }
 
@@ -184,4 +197,75 @@ model HourlyEnergyLog {
   device       Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@unique([deviceId, recordedHour])
+}
+
+enum CommandStatus {
+  idle
+  pending
+  acked
+  failed
+  timeout
+}
+
+enum ReportSource {
+  mqtt
+  rest
+  polling
+  unknown
+}
+
+enum WattSource {
+  learned
+  rated
+  measured
+  none
+}
+
+model PowerMeter {
+  nodeId         String              @id
+  node           ControllerNode      @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  sampledAt      DateTime
+  watts          Float?
+  voltage        Float?
+  current        Float?
+  frequency      Float?
+  powerFactor    Float?
+  overPowerAlarm Boolean?
+  energyWh       Float?
+  energyAt       DateTime?
+  baselineW      Float               @default(0)
+  stale          Boolean             @default(false)
+  readings       MeterReading[]
+  buckets        MeterEnergyBucket[]
+}
+
+model MeterReading {
+  nodeId         String
+  meter          PowerMeter @relation(fields: [nodeId], references: [nodeId], onDelete: Cascade)
+  slot           DateTime
+  sampledAt      DateTime
+  watts          Float?
+  voltage        Float?
+  current        Float?
+  frequency      Float?
+  powerFactor    Float?
+  overPowerAlarm Boolean?
+  stale          Boolean
+
+  @@id([nodeId, slot])
+  @@index([slot])
+}
+
+model MeterEnergyBucket {
+  nodeId       String
+  meter        PowerMeter @relation(fields: [nodeId], references: [nodeId], onDelete: Cascade)
+  recordedHour DateTime
+  energyWh     Float?
+  wattSeconds  Float      @default(0)
+  ampSeconds   Float      @default(0)
+  powerSec     Float      @default(0)
+  currentSec   Float      @default(0)
+  energySec    Float      @default(0)
+
+  @@id([nodeId, recordedHour])
 }

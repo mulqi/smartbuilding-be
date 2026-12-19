@@ -14,6 +14,7 @@ export async function listSchedules(buildingId: string, user: AuthenticatedUser)
           id: true,
           name: true,
           floorNumber: true,
+          floor: true,
           roomZone: true,
           category: true,
           state: true,

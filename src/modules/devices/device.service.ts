@@ -1,4 +1,5 @@
-import { DeviceState, TriggerSource, type Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import type { Device, DeviceState, Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { publishCommand } from "../../config/mqtt";
 import { assertBuildingAccess, getBuildingScope } from "../../middlewares/auth";
@@ -6,13 +7,9 @@ import { AppError } from "../../middlewares/errorHandler";
 import { emitDeviceUpdated } from "../../realtime/socket";
 import type { AuthenticatedUser } from "../auth/auth.service";
 
-type DeviceStateSource = "DASHBOARD" | "SCHEDULE" | "PHYSICAL_SWITCH" | "COMMAND_ACK";
+import { commandResult, COMMAND_TIMEOUT_MS, deviceDto } from "./device.dto";
 
-export interface ToggleCommandResult {
-  commandPublished: boolean;
-  commandError?: { code: string; message: string };
-}
-
+const nodeSelect = { id: true, name: true, hardwareUid: true, isOnline: true, totalPorts: true };
 const offlineControllerMessage = "Cannot control device while its controller module is offline.";
 
 export async function listDevices(filters: {
@@ -20,7 +17,7 @@ export async function listDevices(filters: {
   floor?: string | undefined;
   category?: "LIGHTING" | "HVAC" | "POWER_OUTLET" | "SECURITY" | "OTHER" | undefined;
 }, user: AuthenticatedUser) {
-  return prisma.device.findMany({
+  const devices = await prisma.device.findMany({
     where: {
       ...(filters.buildingId ? { buildingId: filters.buildingId } : {}),
       ...(filters.floor === undefined ? {} : { floor: filters.floor }),
@@ -29,9 +26,10 @@ export async function listDevices(filters: {
     },
     orderBy: [{ floor: "asc" }, { name: "asc" }],
     include: {
-      node: { select: { id: true, name: true, hardwareUid: true, isOnline: true } },
+      node: { select: nodeSelect },
     },
   });
+  return devices.map(deviceDto);
 }
 
 export async function createDevice(input: {
@@ -57,8 +55,9 @@ export async function createDevice(input: {
     const floorNumber = parseNumericFloor(input.floor) ?? node.floorNumber;
     await appendBuildingFloor(transaction, input.buildingId, input.floor);
     return transaction.device.create({
+      include: { node: { select: nodeSelect } },
       data: { ...input, floorNumber },
-    });
+    }).then(deviceDto);
   });
 }
 
@@ -112,6 +111,7 @@ export async function updateDevice(
     }
 
     return transaction.device.update({
+      include: { node: { select: nodeSelect } },
       where: { id },
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
@@ -122,7 +122,7 @@ export async function updateDevice(
         ...(input.category === undefined ? {} : { category: input.category }),
         ...(input.ratedWatt === undefined ? {} : { ratedWatt: input.ratedWatt }),
       },
-    });
+    }).then(deviceDto);
   });
 }
 
@@ -133,34 +133,60 @@ export async function deleteDevice(id: string, user: AuthenticatedUser): Promise
   if (result.count === 0) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
 }
 
+function broadcast(device: Device, source: string) {
+  const { id, ...fields } = deviceDto(device);
+  // A command outcome without a report must not replay an older relay sample.
+  const noReport = device.commandStatus !== "acked" && device.commandStatus !== "idle" &&
+    (!device.lastReportedAt || (device.lastCommandAt && device.lastReportedAt < device.lastCommandAt));
+  emitDeviceUpdated({
+    ...fields, deviceId: id, source,
+    ...(noReport ? { lastReportedAt: null, lastToggledAt: null, reportedState: null } : {}),
+  });
+}
+
+export async function expireCommands(now = new Date()) {
+  const expired = await prisma.device.updateManyAndReturn({
+    where: { commandStatus: "pending", lastCommandAt: { lte: new Date(+now - COMMAND_TIMEOUT_MS) } },
+    data: { commandStatus: "timeout", errorMessage: "No relay acknowledgement within 5 seconds" },
+  });
+  for (const device of expired) broadcast(device, device.commandSource ?? "SYSTEM_FAILSAFE");
+}
+
 export async function toggleDevice(
-  id: string,
-  state: DeviceState,
-  source: "DASHBOARD" | "SCHEDULE" = "DASHBOARD",
+  id: string, state: DeviceState, source: "DASHBOARD" | "SCHEDULE" = "DASHBOARD",
   user?: AuthenticatedUser,
-): Promise<ToggleCommandResult> {
+) {
   const device = await prisma.device.findFirst({
     where: { id, ...(user ? getBuildingScope(user) : {}) },
     include: { node: true, building: true },
   });
   if (!device) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
-  if (!device.node.isOnline) {
-    throw new AppError(offlineControllerMessage, 409, "CONTROLLER_OFFLINE");
-  }
+  if (!device.node.isOnline) throw new AppError(offlineControllerMessage, 409, "CONTROLLER_OFFLINE");
 
-  await updateDeviceState(device.id, state, source);
+  const correlationId = randomUUID();
+  const lastCommandAt = new Date();
+  const [pending] = await prisma.device.updateManyAndReturn({
+    where: { id, commandStatus: { not: "pending" }, channel: device.channel },
+    data: { state, commandStatus: "pending", correlationId, lastCommandAt, commandSource: source, errorMessage: null },
+  });
+  if (!pending) throw new AppError("Device is busy", 409, "COMMAND_PENDING");
+  broadcast(pending, source);
   try {
-    await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state);
-    return { commandPublished: true };
-  } catch (error: unknown) {
-    if (error instanceof AppError && ["MQTT_UNAVAILABLE", "MQTT_PUBLISH_FAILED"].includes(error.code)) {
-      console.warn(`Device ${id} state was saved but MQTT command was not published`, error);
-      return {
-        commandPublished: false,
-        commandError: { code: error.code, message: error.message },
-      };
+    await publishCommand(device.building.code, device.node.hardwareUid, device.channel, state,
+      correlationId, lastCommandAt, new Date(+lastCommandAt + COMMAND_TIMEOUT_MS));
+    return commandResult(pending, true);
+  } catch (error) {
+    const timeout = error instanceof AppError && error.code === "MQTT_TIMEOUT";
+    const [failed] = await prisma.device.updateManyAndReturn({
+      where: { id, correlationId, commandStatus: "pending" },
+      data: { commandStatus: timeout ? "timeout" : "failed", errorMessage: error instanceof AppError ? error.message : "MQTT publish failed" },
+    });
+    if (failed) {
+      broadcast(failed, source);
+      return commandResult(failed, false);
     }
-    throw error;
+    const resolved = await prisma.device.findUniqueOrThrow({ where: { correlationId } });
+    return commandResult(resolved, resolved.commandStatus === "acked");
   }
 }
 
@@ -168,7 +194,7 @@ export async function toggleDevices(
   ids: string[],
   state: DeviceState,
   user: AuthenticatedUser,
-): Promise<Array<{ id: string; state: DeviceState } & ToggleCommandResult>> {
+) {
   const accessibleDevices = await prisma.device.findMany({
     where: { id: { in: ids }, ...getBuildingScope(user) },
     select: { id: true, node: { select: { isOnline: true } } },
@@ -180,13 +206,7 @@ export async function toggleDevices(
     throw new AppError(offlineControllerMessage, 409, "CONTROLLER_OFFLINE");
   }
 
-  return Promise.all(
-    ids.map(async (id) => ({
-      id,
-      state,
-      ...(await toggleDevice(id, state, "DASHBOARD", user)),
-    })),
-  );
+  return Promise.all(ids.map((id) => toggleDevice(id, state, "DASHBOARD", user)));
 }
 
 async function appendBuildingFloor(
@@ -252,78 +272,55 @@ async function lockControllerNode(
   }
 }
 
-export async function updateDeviceState(
-  id: string,
-  state: DeviceState,
-  source: DeviceStateSource,
-  reportedWatt?: number,
-): Promise<void> {
-  const existing = await prisma.device.findUnique({
-    where: { id },
-    include: { node: true },
-  });
-  if (!existing) throw new AppError("Device not found", 404, "DEVICE_NOT_FOUND");
-
-  const currentWatt =
-    state === DeviceState.OFF
-      ? 0
-      : reportedWatt ?? (existing.currentWatt > 0 ? existing.currentWatt : existing.ratedWatt);
-  const now = new Date();
-  const triggerSource: TriggerSource =
-    source === "PHYSICAL_SWITCH"
-      ? TriggerSource.PHYSICAL_SWITCH
-      : source === "SCHEDULE"
-        ? TriggerSource.SCHEDULE
-        : TriggerSource.DASHBOARD;
-
-  const updated = await prisma.$transaction(async (transaction) => {
-    const device = await transaction.device.update({
-      where: { id },
-      data: { state, currentWatt, lastToggledAt: now },
-    });
-    if (source !== "COMMAND_ACK") {
-      await transaction.activityLog.create({
-        data: { deviceId: id, state, source: triggerSource },
-      });
-    }
-    return device;
-  });
-
-  emitDeviceUpdated({
-    deviceId: updated.id,
-    buildingId: updated.buildingId,
-    floorNumber: updated.floorNumber,
-    state: updated.state,
-    currentWatt: updated.currentWatt,
-    lastToggledAt: updated.lastToggledAt,
-    source: triggerSource,
-  });
-}
-
 export async function handleReportedState(input: {
   buildingCode: string;
   hardwareUid: string;
   channel: number;
   state: DeviceState;
-  watt?: number;
-  physical: boolean;
+  source: "COMMAND_ACK" | "PHYSICAL_SWITCH" | "BOOT_SYNC" | "RECONNECT_SYNC";
+  correlationId: string | null;
+  timestamp: string;
 }): Promise<boolean> {
-  const device = await prisma.device.findFirst({
-    where: {
-      channel: input.channel,
-      node: {
-        hardwareUid: input.hardwareUid,
-        building: { code: input.buildingCode },
-      },
-    },
-  });
-  if (!device) return false;
+  const at = new Date(input.timestamp);
+  const now = Date.now();
+  if (+at > now + 5000) return false;
+  const ack = input.source === "COMMAND_ACK";
+  const updated = await prisma.$transaction(async (tx) => {
+    const device = await tx.device.findFirst({
+      where: { channel: input.channel, node: {
+        hardwareUid: input.hardwareUid, building: { code: input.buildingCode },
+      } },
+    });
+    if (!device || (device.lastReportedAt && at <= device.lastReportedAt)) return;
+    const pending = device.commandStatus === "pending";
+    if (device.lastCommandAt && at < device.lastCommandAt) return;
+    if (ack && (!pending || !input.correlationId || input.correlationId !== device.correlationId ||
+        !device.lastCommandAt || now >= +device.lastCommandAt + COMMAND_TIMEOUT_MS)) return;
 
-  await updateDeviceState(
-    device.id,
-    input.state,
-    input.physical ? "PHYSICAL_SWITCH" : "COMMAND_ACK",
-    input.watt,
-  );
+    const reportedState = input.state === "ON";
+    const changed = device.reportedState !== reportedState;
+    const source = ack ? device.commandSource ?? "DASHBOARD" :
+      input.source === "PHYSICAL_SWITCH" ? "PHYSICAL_SWITCH" : "SYSTEM_FAILSAFE";
+    const matches = device.state === input.state;
+    const [row] = await tx.device.updateManyAndReturn({
+      where: { id: device.id, commandStatus: device.commandStatus, correlationId: device.correlationId,
+        lastReportedAt: device.lastReportedAt, channel: input.channel },
+      data: {
+        reportedState, reportSource: "mqtt", lastReportedAt: at,
+        ...(changed ? { lastToggledAt: at, currentWatt: null, wattSource: "none" } : {}),
+        ...(pending ? {
+          commandStatus: ack && matches ? "acked" : "failed",
+          errorMessage: !ack ? "Command interrupted by relay report" : matches ? null : "Relay state mismatch",
+        } : { state: input.state, commandStatus: "idle", correlationId: null, errorMessage: null }),
+      },
+    });
+    if (!row) return;
+    if (changed && (ack || input.source === "PHYSICAL_SWITCH")) {
+      await tx.activityLog.create({ data: { deviceId: row.id, state: input.state, source } });
+    }
+    return { row, source };
+  });
+  if (!updated) return false;
+  broadcast(updated.row, updated.source);
   return true;
 }

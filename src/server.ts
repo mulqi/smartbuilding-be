@@ -1,3 +1,5 @@
+import { expireCommands } from "./modules/devices/device.service";
+import { expireMeters } from "./modules/telemetry/telemetry.service";
 import { createServer } from "node:http";
 import { app } from "./app";
 import { connectMqtt, disconnectMqtt } from "./config/mqtt";
@@ -12,6 +14,24 @@ const socketServer = initializeSocket(httpServer);
 connectMqtt();
 startScheduleCron();
 
+function periodic(task: () => Promise<void>, interval: number) {
+  let busy = false;
+  return setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try { await task(); } catch (error) { console.error(task.name, error); }
+    finally { busy = false; }
+  }, interval);
+}
+
+const timers = [
+  periodic(expireCommands, 250),
+  periodic(expireMeters, 1000),
+  periodic(async () => {
+    await prisma.meterReading.deleteMany({ where: { slot: { lt: new Date(Date.now() - 48 * 3600000) } } });
+  }, 3600000),
+];
+
 httpServer.listen(env.PORT, () => {
   console.info(`Smartbuilding API listening on port ${env.PORT}`);
 });
@@ -23,6 +43,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   isShuttingDown = true;
   console.info(`Received ${signal}; shutting down gracefully`);
   stopScheduleCron();
+  timers.forEach(clearInterval);
 
   try {
     await new Promise<void>((resolve) => socketServer.close(() => resolve()));
