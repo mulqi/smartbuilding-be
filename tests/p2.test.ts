@@ -123,11 +123,30 @@ test("P2 HTTP + MQTT + Socket.IO reconciliation", {
   assert.equal(initial.summary.powerAvailable, false);
   assert.equal(initial.devices[0].commandStatus, "idle");
   assert.equal(initial.devices[0].reportedState, null);
+  for (const device of [initial.devices[0], await getDevice()]) {
+    assert.equal(device.currentWatt, null);
+    assert.equal(device.learnedWatt, null);
+    assert.equal(device.wattAt, null);
+    assert.equal(device.wattSource, "none");
+    assert.equal(device.wattAvailable, false);
+  }
+  const history = "/telemetry/history?buildingId=" + buildingId;
+  const empty = await request(history + "&range=15m");
+  assert.equal(empty.length, 90);
+  for (const slot of empty) {
+    for (const key of ["timestamp", "recordedAt", "watts", "powerW", "current", "currentA",
+      "voltage", "voltageV", "frequency", "frequencyHz", "powerFactor"]) {
+      assert.equal(slot[key], null, key);
+    }
+  }
   const toggle = "/devices/" + id + "/toggle";
   const incoming = new Promise<Buffer>((resolve) => fw.once("message", (_, payload) => resolve(payload)));
   const pending = await request(toggle, "ON");
   assert.equal(pending.commandStatus, "pending");
   assert.equal(pending.deviceId, id);
+  assert.equal(pending.id, pending.deviceId);
+  assert.equal(pending.state, "ON");
+  assert.equal(pending.commandPublished, true);
   assert.equal(pending.ok, false);
   assert.equal(pending.targetState, true);
   assert.equal(pending.reportedState, null);
@@ -160,10 +179,15 @@ test("P2 HTTP + MQTT + Socket.IO reconciliation", {
   assert.equal(view.devices[0].wattSource, "measured");
   assert.equal((await getDevice()).wattAt, reading.timestamp);
   assert.equal(view.devices[0].currentWatt, 0);
-  const history = "/telemetry/history?buildingId=" + buildingId;
   const short = await request(history + "&range=15m&nodeId=" + node.id);
   assert.equal(short.length, 90);
-  assert.equal(short.find((s: { timestamp: number | null }) => s.timestamp === Date.parse(reading.timestamp)).watts, 0);
+  const point = short.find((s: { timestamp: number | null }) => s.timestamp === Date.parse(reading.timestamp));
+  assert.equal(point.recordedAt, reading.timestamp);
+  assert.equal(point.watts, 0);
+  assert.equal(point.powerW, point.watts);
+  assert.equal(point.currentA, point.current);
+  assert.equal(point.voltageV, point.voltage);
+  assert.equal(point.frequencyHz, point.frequency);
   assert.equal(short[0].watts, null);
   assert.equal((await request(history + "&range=1h")).length, 360);
   await publish("/telemetry", { ...reading, timestamp: new Date().toISOString(),

@@ -7,9 +7,9 @@
   "scripts": {
     "photos:export": "tsx prisma/export-photos.ts",
     "photos:prune": "tsx prisma/prune-photos.ts",
-    "dev": "tsx watch src/server.ts",
+    "dev": "prisma migrate status && tsx watch src/server.ts",
     "build": "prisma generate && tsc --project tsconfig.json",
-    "start": "node dist/src/server.js"
+    "start": "prisma migrate status && node dist/src/server.js"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

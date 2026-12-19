@@ -44,6 +44,21 @@ The API is available under `/api/v1`. Except for `GET /api/v1/health`, `POST /ap
 
 Device toggles persist the requested state before attempting MQTT publication. A zero-watt device or offline controller does not block the state update; the response reports whether the command was published.
 
+## Upgrading an existing backend to P2
+
+Run the following from the BE repository with the same `DATABASE_URL` as the server. If photos are still stored in PostgreSQL, complete the photo export below before deploying migrations.
+
+```sh
+yarn build
+yarn prisma migrate deploy
+yarn prisma migrate status
+yarn start
+```
+
+Both `yarn dev` and `yarn start` check migration status before starting the API. They require the Prisma CLI and the checked-in migrations. They do not apply migrations automatically. A build regenerates the client without updating the database.
+
+If overview or telemetry returns HTTP 500 with Prisma P2021 (missing table) or P2022 (missing column), check whether `20261220000000_p2_meter_commands` was applied to the active database. This migration adds meter tables and device fields without resetting existing data. Before the first meter sample, expect null watts and timestamps, `powerAvailable: false` and empty history slots.
+
 ## Shared building and floor photos
 
 Set `PHOTO_STORAGE_DIR` to a dedicated persistent volume shared by all API instances serving the same database. The default is `storage/photos` relative to the working directory. Keep this directory private and outside static web roots. Back it up together with PostgreSQL. The adapter in `src/storage/photos.ts` stores random WebP keys. Only the key is saved in PostgreSQL.
